@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Crooked Town by Caspersmile</title>
+<meta name="description" content="A 3D game. The whole town is leaning, and 12 hidden aligners will pull it straight.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0092FF">
+<link rel="stylesheet" href="css/font.css">
+<link rel="stylesheet" href="css/game.css">
+</head>
+
+<!-- To show a shop button on the end screen, fill in data-shop-url and data-shop-label. Leave them empty for no button. -->
+<body data-state="load" data-shop-url="" data-shop-label="">
+
+<canvas id="view" aria-label="A 3D island town to explore"></canvas>
+<div id="wipe" aria-hidden="true"></div>
+
+<!-- while playing -->
+<div id="hud">
+  <div id="chart">
+    <canvas id="map" width="336" height="336" aria-hidden="true"></canvas>
+    <p id="tally"><b id="found">0</b> of 12</p>
+    <p id="mints">0 mints</p>
+  </div>
+  <div id="tools">
+    <button id="mute" type="button" aria-label="Mute sound" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="no" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+    </button>
+    <button id="pause" type="button" aria-label="Pause">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg>
+    </button>
+  </div>
+  <div id="use" class="pin" hidden><kbd>E</kbd><span id="use-t"></span></div>
+  <div id="say" class="pin" hidden></div>
+  <p id="note" role="status"></p>
+  <div id="card" hidden>
+    <p class="n"><b id="card-n">1</b> of 12</p>
+    <p id="card-k"></p>
+    <p id="card-w"></p>
+  </div>
+  <div id="stick" hidden><i></i></div>
+  <div id="pads">
+    <button id="p-use" type="button">Sense</button>
+    <button id="p-dash" type="button">Dash</button>
+    <button id="p-jump" type="button">Jump</button>
+  </div>
+</div>
+
+<!-- title -->
+<main id="title">
+  <div class="logo" data-logo></div>
+  <div class="lockup">
+    <h1 id="name" aria-label="Crooked Town"></h1>
+    <div class="side">
+      <p id="lead"></p>
+      <div class="row">
+        <button id="play" class="big" type="button">Play</button>
+        <button id="again" class="plain" type="button" hidden>Start again</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- paused -->
+<section id="menu" class="panel" role="dialog" aria-modal="true" aria-labelledby="menu-h" hidden>
+  <div class="logo" data-logo></div>
+  <h2 id="menu-h">Paused</h2>
+  <p id="menu-s"></p>
+  <button id="resume" class="big" type="button">Resume</button>
+  <div class="rows">
+    <button id="row-sound" type="button"><span>Sound</span><b id="set-sound">On</b></button>
+    <button id="row-look" class="keys" type="button"><span>Mouse look</span><b id="set-look">Drag</b></button>
+    <button id="reset" type="button"><span>Start again</span></button>
+  </div>
+  <div id="sure" hidden>
+    <p>Start again? The aligners you have found will be hidden once more.</p>
+    <div class="row"><button id="yes" type="button">Start again</button><button id="no" type="button">Keep playing</button></div>
+  </div>
+  <dl class="keys">
+    <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd>
+    <dt>Mouse</dt><dd>Look around</dd>
+    <dt><kbd>Space</kbd></dt><dd>Jump, jump again, hold to glide</dd>
+    <dt><kbd>F</kbd></dt><dd>Dash</dd>
+    <dt><kbd>E</kbd></dt><dd>Ring, ride, or sense an aligner</dd>
+    <dt><kbd>M</kbd></dt><dd>Sound</dd>
+  </dl>
+  <dl class="thumbs">
+    <dt>Left side</dt><dd>Drag to move</dd>
+    <dt>Right side</dt><dd>Drag to look around</dd>
+    <dt>Jump</dt><dd>Tap twice to go higher, hold to glide</dd>
+    <dt>Dash</dt><dd>Charge forward</dd>
+    <dt>Sense</dt><dd>Find the nearest aligner</dd>
+  </dl>
+</section>
+
+<!-- finished -->
+<section id="end" class="panel" role="dialog" aria-labelledby="end-h" hidden>
+  <div class="logo" data-logo></div>
+  <h2 id="end-h">Straight at last</h2>
+  <p>Fourteen houses, all in line. The town may need a new name.</p>
+  <dl class="score">
+    <dt>Time</dt><dd id="end-time"></dd>
+    <dt>Best time</dt><dd id="end-best"></dd>
+    <dt>Mints</dt><dd id="end-mints"></dd>
+  </dl>
+  <div class="row">
+    <a id="shop" class="big" hidden></a>
+    <button id="roam" class="big" type="button">Keep exploring</button>
+    <button id="replay" class="plain" type="button">Play again</button>
+  </div>
+</section>
+
+<!-- before the town is built -->
+<div id="load">
+  <div class="mark" data-mark></div>
+  <p>Building the town</p>
+  <div class="track"><div id="bar"></div></div>
+</div>
+<p id="fail">Crooked Town needs an internet connection to start. Connect, then reload this page.</p>
+<noscript><p class="fail">Crooked Town needs JavaScript. Turn it on, then reload this page.</p></noscript>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>if (!window.THREE) document.body.dataset.state = 'fail';</script>
+<script src="js/util.js"></script>
+<script src="js/brand.js"></script>
+<script src="js/world.js"></script>
+<script src="js/col.js"></script>
+<script src="js/town.js"></script>
+<script src="js/aligner.js"></script>
+<script src="js/ghost.js"></script>
+<script src="js/places.js"></script>
+<script src="js/items.js"></script>
+<script src="js/folk.js"></script>
+<script src="js/player.js"></script>
+<script src="js/camera.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/input.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

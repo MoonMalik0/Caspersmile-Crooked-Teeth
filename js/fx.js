@@ -8,7 +8,7 @@
     const F = {};
 
     /* ---------- dust ---------- */
-    const N = 130, im = new THREE.InstancedMesh(CS.paint(new THREE.IcosahedronGeometry(1, 1), '#FFFFFF'), CS.mat({ emissive: '#A9C4E6', emissiveIntensity: 0.22 }), N);
+    const N = 180, im = new THREE.InstancedMesh(CS.paint(new THREE.IcosahedronGeometry(1, 1), '#FFFFFF'), CS.mat({ emissive: '#A9C4E6', emissiveIntensity: 0.22 }), N);
     im.frustumCulled = false; im.castShadow = im.receiveShadow = false;
     const none = CS.matrix(0, -50, 0, 0, 0, 0, 0.0001), bits = [];
     for (let i = 0; i < N; i++) { bits.push({ t: 1, life: 0 }); im.setMatrixAt(i, none); im.setColorAt(i, CS.color('#FFFFFF')); }
@@ -16,6 +16,8 @@
     let next = 0;
     F.puff = function (x, y, z, o) {
       o = Object.assign({ n: 8, v: 3, up: 1.5, s: 0.25, life: 0.55, c: '#FFFFFF', dir: [0, 0], fall: 3 }, o);
+      /* dust and steam are soft and drift. Only crumbs and drops, which fall fast, are solid */
+      if (o.fall <= 4) return soft.burst({ x, y: y + 0.1, z, n: Math.ceil(o.n * 1.2), life: o.life * 1.5, shape: 'puff', size: [o.s * 1.7, o.s * 4.4], v: [o.dir[0] * 0.5, o.up * 0.75, o.dir[1] * 0.5], fan: o.v * 0.62, r: 0.25, up: -o.fall * 0.25, wob: 0.18, color: [o.c, CS.shade(o.c, 0.35)], a: 0.62, soft: 0.45, spin: 0.9, fade: [0.03, 0.2] });
       for (let i = 0; i < o.n; i++) {
         const a = (i / o.n) * TAU + Math.random() * 0.6, k = 0.6 + Math.random() * 0.7;
         Object.assign(bits[next], { x: x + Math.cos(a) * 0.25, y, z: z + Math.sin(a) * 0.25, vx: Math.cos(a) * o.v * k + o.dir[0] * k, vy: o.up * (0.5 + Math.random()), vz: Math.sin(a) * o.v * k + o.dir[1] * k, t: 0, life: o.life * (0.7 + Math.random() * 0.6), s: o.s * (0.6 + Math.random() * 0.8), fall: o.fall });
@@ -23,7 +25,10 @@
       }
       im.instanceColor.needsUpdate = true;
     };
-    F.splash = (x, z) => { F.puff(x, 0.1, z, { n: 16, v: 3.6, up: 7, s: 0.24, life: 0.8, c: '#E9F8FF', fall: 18 }); F.puff(x, 0.1, z, { n: 10, v: 1.6, up: 9, s: 0.2, life: 0.8, c: '#9FE2FF', fall: 18 }); };
+    F.splash = (x, z, y, c) => { y = y === undefined ? 0.1 : y; c = c || ['#E9F8FF', '#9FE2FF']; F.puff(x, y, z, { n: 16, v: 3.6, up: 7, s: 0.24, life: 0.8, c: c[0], fall: 18 }); F.puff(x, y, z, { n: 10, v: 1.6, up: 9, s: 0.2, life: 0.8, c: c[1], fall: 18 }); };
+
+    /* ---------- soft puffs, drops and sparks, for things that happen once: see smoke.js ---------- */
+    const soft = CS.makeEmitters(scene, G, { n: 520, order: 7.5 }); F.spray = o => soft.burst(o);
 
     /* ---------- a round shadow straight below, so jumps are easy to judge ---------- */
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 2.5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: town.glowTex, color: '#2B1440', transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
@@ -48,7 +53,7 @@
     const FLY = 1.9, along = (t, out) => { const k = ease.inOut(clamp(t / FLY)) * 0.5 + clamp(t / FLY) * 0.5; out.set(lerp(w.from.x, w.to.x, k), lerp(w.from.y, w.to.y, k * k) + Math.sin(k * Math.PI) * 0.9 + Math.sin(t * 8) * 0.14 * k, lerp(w.from.z, w.to.z, k)); };
 
     F.update = function (dt) {
-      let live = false;
+      let live = false; soft.update();
       for (let i = 0; i < N; i++) {
         const b = bits[i]; if (b.t >= b.life) continue;
         live = true; b.t += dt; if (b.t >= b.life) { im.setMatrixAt(i, none); continue; }
@@ -57,9 +62,9 @@
       }
       if (live) im.instanceMatrix.needsUpdate = true;
 
-      const p = G.player.pos, f = CS.col.floor(p.x, p.z, p.y + 0.05), y = Math.max(f.y, 0), h = Math.max(0, p.y - y);
-      blob.position.set(p.x, y + 0.05, p.z); blob.scale.setScalar(1 + Math.min(h, 14) * 0.05); blob.material.opacity = 0.5 * (1 - smooth(6, 34, h) * 0.6) * (G.player.sink > 0 ? 0 : 1);
-      if (f.c || f.y < 0) blob.quaternion.identity(); else { const g = CS.slopeAt(p.x, p.z); blob.quaternion.setFromUnitVectors(up, nrm.set(-g.x, 1, -g.z).normalize()); }
+      const p = G.player.pos, sea = G.here.sea, f = CS.col.floor(p.x, p.z, p.y + 0.05), y = Math.max(f.y, sea), h = Math.max(0, p.y - y);
+      blob.position.set(p.x, y + 0.05, p.z); blob.scale.setScalar(1 + Math.min(h, 14) * 0.05); blob.material.opacity = 0.5 * (1 - smooth(6, 34, h) * 0.6) * (G.player.sink > 0 || h > 70 ? 0 : 1);
+      if (f.c || f.y < sea) blob.quaternion.identity(); else { const g = CS.slopeAt(p.x, p.z); blob.quaternion.setFromUnitVectors(up, nrm.set(-g.x, 1, -g.z).normalize()); }
 
       ping.t += dt;
       CS.uni.uPing.value.w = ping.t * 34; CS.uni.uPingA.value = ping.amp * 0.6 * (1 - smooth(0.2, 1.5, ping.t));

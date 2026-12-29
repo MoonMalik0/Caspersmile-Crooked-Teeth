@@ -31,26 +31,28 @@
     float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
       return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }`;
   const VUV = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }';
+  /* two sheets of noise fall at different speeds, a third pushes them sideways, and the sheet itself ripples */
   const fallMat = (rx, ry, speed, edge) => new THREE.ShaderMaterial({
-    uniforms: { uTime: CS.uni.uTime, uNight: CS.uni.uNight, uFade: { value: 1 } }, transparent: true, side: THREE.DoubleSide, depthWrite: false, vertexShader: VUV,
-    fragmentShader: `varying vec2 vUv; uniform float uTime, uNight, uFade; ${NOISE}
+    uniforms: CS.depthUni({ uNight: CS.uni.uNight, uFade: { value: 1 } }), transparent: true, side: THREE.DoubleSide, depthWrite: false,
+    vertexShader: 'varying vec2 vUv; varying float vZ; uniform float uTime; uniform sampler2D uNoise; void main(){ vUv = uv; vec3 p = position + normal * (texture2D(uNoise, vec2(uv.x * .31, uv.y * .5 + uTime * .22)).r - .5) * .34 * smoothstep(1., .75, uv.y) * smoothstep(0., .1, uv.y); vec4 v = modelViewMatrix * vec4(p, 1.); vZ = -v.z; gl_Position = projectionMatrix * v; }',
+    fragmentShader: `varying vec2 vUv; varying float vZ; uniform float uTime, uNight, uFade; uniform sampler2D uNoise; ${CS.GL.depth}
       void main(){
-        float a = vn(vec2(vUv.x * ${rx.toFixed(1)}, vUv.y * ${ry.toFixed(1)} + uTime * ${speed.toFixed(2)}));
-        float b = vn(vec2(vUv.x * ${(rx * 2.3).toFixed(1)} + 4., vUv.y * ${(ry * 1.6).toFixed(1)} + uTime * ${(speed * 1.5).toFixed(2)}));
+        vec2 q = vec2(vUv.x * ${(rx / 4).toFixed(3)}, vUv.y * ${(ry / 4).toFixed(3)}); q.x += (texture2D(uNoise, q * .6 + vec2(0., uTime * ${(speed * 0.09).toFixed(3)})).r - .5) * .55;
+        float a = texture2D(uNoise, vec2(q.x, q.y + uTime * ${(speed / 4).toFixed(3)})).r, b = texture2D(uNoise, vec2(q.x * 2.1 + .4, q.y * 1.5 + uTime * ${(speed * 0.4).toFixed(3)})).a;
         float n = a * .6 + b * .4; vec3 c = mix(vec3(.36, .76, 1.), vec3(1.), smoothstep(.38, .62, n));
         c = mix(c, c * vec3(.35, .47, .95), uNight);
         float e = ${edge ? 'smoothstep(0., .07, vUv.x) * smoothstep(1., .93, vUv.x)' : '1.'};
-        gl_FragColor = vec4(c, (.62 + .34 * smoothstep(.4, .6, n)) * e * uFade);
+        gl_FragColor = vec4(c, (.56 + .42 * smoothstep(.4, .6, n)) * e * uFade * mix(.25, 1., csSoft(vZ, .7)));
         #include <colorspace_fragment>
       }`
   });
   const poolMat = r => new THREE.ShaderMaterial({
-    uniforms: { uTime: CS.uni.uTime, uNight: CS.uni.uNight }, vertexShader: VUV,
-    fragmentShader: `varying vec2 vUv; uniform float uTime, uNight; ${NOISE}
+    uniforms: { uTime: CS.uni.uTime, uNight: CS.uni.uNight, uNoise: CS.uni.uNoise }, vertexShader: VUV,
+    fragmentShader: `varying vec2 vUv; uniform float uTime, uNight; uniform sampler2D uNoise;
       void main(){
-        vec2 p = (vUv - .5) * ${(r * 2).toFixed(1)}; float d = length(p), n = vn(p * 1.4 + uTime * .4);
+        vec2 p = (vUv - .5) * ${(r * 2).toFixed(1)}; float d = length(p); vec2 q = p * .2 + (texture2D(uNoise, p * .09 + uTime * .02).rg - .5) * .16; float n = texture2D(uNoise, q + uTime * .03).r, net = min(texture2D(uNoise, q * .8 - uTime * .022).b, texture2D(uNoise, q * .93 + uTime * .017 + .3).b);
         float w = smoothstep(.12, .0, abs(fract(d * .55 - uTime * .35 + n * .2) - .5)) * smoothstep(${r.toFixed(1)}, ${(r * 0.3).toFixed(1)}, d);
-        vec3 c = mix(vec3(.23, .70, 1.), vec3(.56, .89, 1.), n) + w * .3; c = mix(c, vec3(1.), smoothstep(${(r * 0.93).toFixed(2)}, ${r.toFixed(2)}, d + n * .25) * .8);
+        vec3 c = mix(vec3(.23, .70, 1.), vec3(.56, .89, 1.), n) + w * .3 + net * .34; c = mix(c, vec3(1.), smoothstep(${(r * 0.93).toFixed(2)}, ${r.toFixed(2)}, d + n * .25) * .8);
         gl_FragColor = vec4(mix(c, c * vec3(.16, .26, .62), uNight), 1.);
         #include <colorspace_fragment>
       }`
@@ -96,7 +98,7 @@
 
     /* ================= bells: ring one to swap day and night ================= */
     {
-      const spots = [[10.6, 46.5, -0.5], [44.6, 12.2, 0.4], [-44.4, 8.2, -0.5], [-40.6, -52.6, -0.8], [38.4, -25.4, 1.1]], bells = [];
+      const spots = [[6, 43.2, -0.2], [44.6, 12.2, 0.4], [-44.4, 8.2, -0.5], [-40.6, -52.6, -0.8], [38.4, -25.4, 1.1]], bells = [];
       const post = CS.merge([
         P(CS.spin([[0.3, -0.2], [0.3, 0.22], [0.15, 0.34], [0.13, 3]], 10).translate(-0.85, 0, 0), '#FFFFFF'),
         P(CS.spin([[0.3, -0.2], [0.3, 0.22], [0.15, 0.34], [0.13, 3]], 10).translate(0.85, 0, 0), '#FFFFFF'),
@@ -149,7 +151,7 @@
         return [a * w, 0.34 * Math.sin(v * 2.3) - v * v * 0.42 + Math.abs(a) * 0.16 * w, v * 2.1];
       }, 6, 16);
       P(leafG, (x, y, z) => CS.mix('#23A884', '#9DF0D3', clamp(Math.abs(x) * 1.15 + z * 0.12)));
-      const leaves = [], stems = [], mat = CS.mat({ side: THREE.DoubleSide, sway: 0.03, see: 2 });
+      const leaves = [], stems = [], mat = CS.mat({ side: THREE.DoubleSide, sway: 0.03, bend: true, see: 2 });
       const plant = (x, z, h, sc) => {
         const y = H(x, z); stems.push({ m: CS.matrix(x, y - 0.2, z, 0, 0, 0, sc, h, sc) });
         const n = Math.round(h * 1.5);
@@ -301,7 +303,7 @@
       items.brush = { kind: 'day', place: 'On top of the brush', pos: () => V3(ax, top + 1.35, az) };
 
       /* its beam, at night */
-      const beamM = new THREE.ShaderMaterial({ uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, vertexShader: VUV, fragmentShader: 'varying vec2 vUv; uniform float uA; void main(){ gl_FragColor = vec4(1., .86, .62, pow(1. - vUv.y, 1.6) * uA); }' });
+      const beamM = new THREE.ShaderMaterial({ uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, vertexShader: VUV, fragmentShader: 'varying vec2 vUv; uniform float uA; void main(){ gl_FragColor = vec4(1., .86, .62, pow(clamp(1. - vUv.y, 0., 1.), 1.6) * uA); }' });
       const beam = new THREE.Group(); beam.position.set(C.x, y0 + 30.2, C.z);
       for (const f of [0, Math.PI]) { const m = new THREE.Mesh(sheet((u, v) => { const a = u * TAU, r = lerp(0.45, 7.5, v); return [Math.cos(a) * r, Math.sin(a) * r * 0.55 - v * 6, v * 62]; }, 20, 4), beamM); m.rotation.y = f; m.renderOrder = 8; beam.add(m); }
       const lampM = CS.mesh(P(new THREE.SphereGeometry(0.75, 18, 12), '#FFF1D6', 1), M, false); lampM.position.set(C.x, y0 + 30.1, C.z); scene.add(beam, lampM);
@@ -316,6 +318,8 @@
         const pts = []; for (let i = 0; i <= 30; i++) { const k = i / 30, q = (k * 3) % 1; pts.push(V3(s, Math.sin(k * Math.PI) * 0.35 + 1.05 - 0.3 * 4 * q * (1 - q), (k - 0.5) * len)); }
         g.push(P(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.05, 6), w));
       }
+      /* the ground is lower than the deck at one end: a doorstep there, so you can walk up without jumping */
+      for (const [e, s] of [[A, -1], [B, 1]]) { const q = k => [e.x + (Math.sin(yaw) * s) * k, e.z + (Math.cos(yaw) * s) * k], low = H(...q(1.2)); if (by + 0.2 - low < 0.3) continue; const mid = (low + by + 0.2) / 2, [x, z] = q(0.7); g.push(P(CS.put(CS.roundBox(2.7, 0.18, 0.84, 0.06), 0, mid - by - 0.09, s * (len / 2 + 0.7)), '#FFFFFF')); CS.col.add({ type: 'box', x, z, hx: 1.35, hz: 0.42, yaw, y0: mid - 0.6, y1: mid, thin: true }); }
       const br = solid(g); br.rotation.y = yaw; add(br, (A.x + B.x) / 2, by, (A.z + B.z) / 2);
       CS.col.add({ type: 'box', x: (A.x + B.x) / 2, z: (A.z + B.z) / 2, hx: 1.35, hz: len / 2 + 0.3, yaw, y0: by - 0.6, y1: by + 0.2, thin: true });
 
@@ -414,13 +418,13 @@
     {
       const S = L.square, cx = S.x, cz = S.z + 1, geo = CS.merge([
         P(CS.spin([[0.42, 0], [0.42, 0.1], [0.16, 0.2], [0.085, 0.4], [0.075, 1.55], [0.2, 1.62], [0.24, 1.7]], 16), '#0092FF'), P(CS.spin([[0.2, 2.42], [0.27, 2.45], [0.2, 2.54], [0.04, 2.6], [0.02, 2.74]], 16), '#0092FF')]);
-      const shade = P(new THREE.SphereGeometry(0.44, 24, 18).translate(0, 2.05, 0), '#FFFFFF');
+      const shade = new THREE.SphereGeometry(0.44, 24, 18).translate(0, 2.05, 0), glassOff = CS.color('#F4F9FF').clone(), glassOn = CS.color('#FFD9A6').clone();
       const lamps = [0.3, 2.84, 3.86, Math.PI * 1.5, 5.56].map((a, i) => {
         const x = cx + Math.cos(a) * 11.4, z = cz + Math.sin(a) * 11.4, y = H(x, z); add(CS.mesh(geo, M), x, y, z);
-        const mat = new THREE.MeshLambertMaterial({ color: '#F4F8FF', emissive: '#FF9F4A', emissiveIntensity: 0 }), s = new THREE.Mesh(shade, mat); s.castShadow = true; add(s, x, y, z);
+        const mat = CS.glass({ color: '#F4F9FF', mid: 0.62, edge: 0.96, pow: 1.4 }), s = new THREE.Mesh(shade, mat), fire = G.here.fires.add({ x, y: y + 1.72, z, s: 0.66, on: false, cards: 2, r: 0.25, wide: 0.62, light: 7, loud: 0.12 }); s.castShadow = true; add(s, x, y, z);
         const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: town.glowTex, color: '#FFB060', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); halo.scale.setScalar(6.5); add(halo, x, y + 2.05, z);
         CS.col.add({ type: 'cyl', x, z, r: 0.5, y0: y - 1, y1: y + 2.6, thin: true });
-        return { i, x, y, z, mat, halo, lit: false, k: 0 };
+        return { i, x, y, z, mat, halo, fire, lit: false, k: 0 };
       });
       const st = (api.lanterns = { lamps, time: 0, done: false, LIMIT: 22 });
       api.finishLanterns = () => { st.done = true; lamps.forEach(l => (l.lit = true)); };
@@ -435,7 +439,7 @@
           if (st.time > 0) { st.time -= dt; if (st.time <= 0) { lamps.forEach(l => (l.lit = false)); G.toast('The lanterns went out. Quicker this time.'); G.sfx('fizzle'); } }
         } else if (!night && !st.done) { st.time = 0; lamps.forEach(l => (l.lit = false)); }
         const dim = st.time > 0 ? 0.55 + 0.45 * smooth(0, 6, st.time) - (st.time < 6 ? 0.2 * Math.max(0, Math.sin(t * 12)) : 0) : 1, vis = smooth(0.35, 0.8, G.night);
-        for (const l of lamps) { l.k = damp(l.k, l.lit ? 1 : 0, 6, dt); const e = l.k * dim * vis; l.mat.emissiveIntensity = e * 1.5; l.halo.material.opacity = e * 0.6; l.halo.visible = e > 0.01; }
+        for (const l of lamps) { l.k = damp(l.k, l.lit ? 1 : 0, 6, dt); const e = l.k * dim * vis; l.fire.set(l.lit && vis > 0.05, !G.playing()); l.fire.big = dim * lerp(0.5, 1, vis); const u = l.mat.uniforms; u.uMid.value = lerp(0.62, 0.05, e); u.uEdge.value = lerp(0.96, 0.8, e); u.uC.value.copy(glassOff).lerp(glassOn, e); u.uGlow.value = e * 0.5; l.halo.material.opacity = e * 0.34; l.halo.visible = e > 0.01; }
       });
       items.lamps = { kind: 'night', place: 'In the lantern light', unlocked: () => st.done, hint: () => V3(lamps[1].x, lamps[1].y + 2, lamps[1].z), pos: () => V3(S.x, H(S.x, S.z + 7.6) + 1.6, S.z + 7.6) };
     }

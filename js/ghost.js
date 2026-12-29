@@ -71,16 +71,39 @@
 
   /* ---------- hats ---------- */
   const P = (g, c, gl) => CS.paint(g, c, gl);
+  /* a wrapped sweet, longer than wide, with stripes that wind round it. It lies along z */
+  const twist = (r, long, a, b) => {
+    const cols = CS.bands(4), rings = [], J = 18; for (let j = 0; j <= J; j++) { const u = (j / J) * Math.PI, q = Math.max(0.012, Math.sin(u)) * r, z = Math.cos(u) * long; rings.push(cols.at.map(c => { const t = c + z * 2.4; return [Math.cos(t) * q, Math.sin(t) * q, z]; })); }
+    return cols.paint(CS.loft(rings, true, true), a, b);
+  };
   const HATS = {
     cap: () => [P(CS.spin([[0.6, 0], [0.62, 0.2], [0.72, 0.3], [0.68, 0.42], [0.1, 0.5]], 20), '#0D1440'), P(CS.put(CS.spin([[0.5, 0], [0.5, 0.05]], 20), 0, 0.02, 0.3, 0.16, 0, 0, 1, 1, 0.8), '#0D1440'), P(CS.spin([[0.625, 0.03], [0.632, 0.14]], 20), '#FFC45E')],
     straw: () => [P(CS.spin([[1.02, 0.02], [1.04, 0.07], [0.6, 0.12], [0.56, 0.42], [0.1, 0.52]], 24), '#FFD79A'), P(CS.spin([[0.612, 0.12], [0.592, 0.26]], 24), '#CF4C63')],
     helmet: () => [P(CS.spin([[0.78, 0], [0.8, 0.06], [0.68, 0.08], [0.6, 0.34], [0.36, 0.52], [0.02, 0.58]], 22), '#FA9E57'), P(new THREE.CylinderGeometry(0.15, 0.17, 0.16, 12).rotateX(Math.PI / 2).translate(0, 0.27, 0.64), '#0D1440'), P(new THREE.CylinderGeometry(0.115, 0.115, 0.05, 12).rotateX(Math.PI / 2).translate(0, 0.27, 0.73), '#FFF3CF', 1)],
     sailor: () => [P(CS.spin([[0.5, 0], [0.62, 0.05], [0.64, 0.24], [0.52, 0.26], [0.42, 0.34], [0.02, 0.38]], 20), '#FFFFFF'), P(CS.spin([[0.63, 0.06], [0.645, 0.13]], 20), '#0092FF')],
-    night: () => { const g = [P(CS.spin([[0.62, 0], [0.64, 0.16], [0.58, 0.18]], 18), '#FFFFFF')]; for (let i = 0; i < 5; i++) g.push(P(CS.put(CS.spin([[0.56 - i * 0.1, 0], [0.45 - i * 0.1, 0.25]], 16), 0.05 * i * i * 0.5, 0.15 + i * 0.2, 0, 0, 0, -0.16 * i), i % 2 ? '#FFFFFF' : '#787FF9')); g.push(P(new THREE.IcosahedronGeometry(0.15, 2).translate(0.62, 0.98, 0), '#FFFFFF')); return g; },
+    night: () => { const g = [P(CS.spin([[0.62, 0], [0.64, 0.16], [0.58, 0.18]], 18), '#FFFFFF')]; for (let i = 0; i < 5; i++) g.push(P(CS.put(CS.spin([[Math.max(0.02, 0.4 - i * 0.1), -0.02], [0.55 - i * 0.1, 0.02], [0.58 - i * 0.1, 0.1], [0.53 - i * 0.1, 0.19], [Math.max(0.02, 0.38 - i * 0.1), 0.25]], 22), 0.05 * i * i * 0.5, 0.15 + i * 0.2, 0, 0, 0, -0.16 * i), i % 2 ? '#FFFFFF' : '#787FF9')); g.push(P(new THREE.IcosahedronGeometry(0.15, 2).translate(0.62, 0.98, 0), '#FFFFFF')); return g; },
     chef: () => [P(CS.spin([[0.5, 0], [0.5, 0.36]], 18), '#FFFFFF'), ...[[0, 0], [0.3, 0.1], [-0.28, 0.14], [0.05, -0.3], [0.02, 0.32]].map(([x, z]) => P(new THREE.IcosahedronGeometry(0.33, 2).translate(x, 0.5, z), '#FFFFFF'))],
     beret: () => [P(CS.put(CS.spin([[0.46, 0], [0.74, 0.1], [0.72, 0.2], [0.3, 0.3], [0.02, 0.31]], 20), 0.08, 0, 0, 0, 0, -0.14), '#CF4C63'), P(new THREE.CylinderGeometry(0.04, 0.05, 0.12, 6).translate(0.12, 0.34, 0), '#CF4C63')],
-    scarf: () => []
+    scarf: () => [],
+    /* won from the keeper: knitted, so it has ribs */
+    bobble: () => {
+      const knit = (rows, k, c) => { const n = 60; return P(CS.loft(rows.map(([r, y]) => Array.from({ length: n }, (_, i) => { const t = (i / n) * TAU, q = r * (1 + k * Math.cos(t * 15)); return [Math.cos(t) * q, y, Math.sin(t) * q]; })), true, true), c); };
+      return [knit([[0.62, 0.12], [0.63, 0.3], [0.58, 0.5], [0.46, 0.68], [0.28, 0.8], [0.06, 0.85]], 0.035, '#12B08F'), knit([[0.6, -0.02], [0.69, 0.02], [0.72, 0.12], [0.7, 0.22], [0.6, 0.27]], 0.03, '#FFFFFF'), P(new THREE.IcosahedronGeometry(0.21, 3).translate(0, 0.95, 0), '#FFFFFF')];
+    },
+    /* for finding every aligner there is: five soft points, each with a ball on it */
+    crown: () => {
+      const n = 70, at = i => (i / n) * TAU, tip = t => 0.34 + 0.3 * Math.pow(0.5 + 0.5 * Math.cos(t * 5), 1.4), ring = (r, y) => Array.from({ length: n }, (_, i) => { const t = at(i); return [Math.cos(t) * r(t), y(t), Math.sin(t) * r(t)]; }), out = t => 0.62 + tip(t) * 0.16;
+      return [P(CS.loft([ring(() => 0.6, () => 0), ring(() => 0.66, () => 0.02), ring(() => 0.66, () => 0.2), ring(t => out(t) - 0.02, t => tip(t) - 0.05), ring(t => out(t) - 0.05, tip), ring(t => out(t) - 0.09, t => tip(t) - 0.05), ring(() => 0.57, () => 0.2), ring(() => 0.56, () => 0)], false, false), '#FFC45E'),
+        P(new THREE.TorusGeometry(0.645, 0.055, 8, 40).rotateX(Math.PI / 2).translate(0, 0.08, 0), '#0092FF'), ...Array.from({ length: 5 }, (_, i) => { const t = at((i / 5) * n); return P(new THREE.SphereGeometry(0.085, 14, 10).translate(Math.cos(t) * 0.67, 0.68, Math.sin(t) * 0.67), '#FFFFFF'); })];
+    },
+    /* won from bosses */
+    wrapper: () => { const g = [CS.put(twist(0.4, 0.56, '#FFFFFF', '#F0528E'), 0, 0.36, 0, 0, Math.PI / 2, 0)]; for (const s of [1, -1]) g.push(P(CS.put(CS.spin([[0.08, 0], [0.2, 0.14], [0.36, 0.42], [0.3, 0.44], [0.1, 0.2]], 9), s * 0.44, 0.34, 0, 0, 0, -s * Math.PI / 2, 1, 1, 0.6), '#FFB3CF')); return g; },
+    lid: () => [P(CS.spin([[0.66, 0], [0.7, 0.05], [0.68, 0.12], [0.52, 0.3], [0.26, 0.42], [0.1, 0.45]], 26), '#FFFFFF'), P(CS.spin([[0.705, 0.03], [0.71, 0.08], [0.69, 0.11]], 26), '#0092FF'), P(new THREE.SphereGeometry(0.15, 16, 12).translate(0, 0.56, 0), '#0092FF')],
+    bells: () => { const g = [P(new THREE.TorusGeometry(0.42, 0.045, 8, 22, Math.PI).translate(0, 0.2, 0), '#0D1440')]; for (const s of [1, -1]) g.push(P(CS.put(CS.spin([[0.36, 0], [0.35, 0.1], [0.24, 0.26], [0.02, 0.33]], 20), s * 0.4, 0.2, 0, 0, 0, -s * 0.42), '#FFC45E')); g.push(P(CS.put(CS.spin([[0.05, 0], [0.05, 0.34], [0.11, 0.36], [0.11, 0.5], [0.02, 0.54]], 10), 0, 0.16, 0), '#0D1440')); return g; },
+    shower: () => [P(CS.spin([[0.6, 0.06], [0.63, 0.12], [0.77, 0.24], [0.79, 0.36], [0.7, 0.56], [0.44, 0.73], [0.02, 0.8]], 30), '#EAF7FF'), P(new THREE.TorusGeometry(0.66, 0.075, 8, 30).rotateX(Math.PI / 2).translate(0, 0.06, 0), '#0092FF'),
+      ...[[0.3, 0.785, 8, 0], [0.55, 0.7, 7, 0.4], [0.72, 0.44, 4, 0.2]].flatMap(([y, r, n, o]) => Array.from({ length: n }, (_, i) => { const a = o + (i / n) * TAU, q = r - 0.05; return P(new THREE.SphereGeometry(0.095, 12, 8).translate(Math.cos(a) * q, y, Math.sin(a) * q), '#0092FF'); }))]
   };
+  CS.HATS = HATS;
 
   CS.makeGhost = function (o) {
     o = Object.assign({ color: '#0A97FF' }, o);
@@ -92,10 +115,13 @@
     const inner = new THREE.Mesh(body(), new THREE.MeshBasicMaterial({ color: CS.mix(o.color, '#0D1440', 0.55), side: THREE.BackSide }));
     inner.scale.set(0.985, 0.995, 0.985);
     squash.add(shell, inner);
-    if (o.hat && HATS[o.hat]) {
-      const list = HATS[o.hat]();
-      if (list.length) { const h = CS.mesh(CS.merge(list), CS.mat()); h.position.y = TOP - 0.24; h.receiveShadow = false; squash.add(h); }
-    }
+    let hat = null;
+    const wear = name => {
+      if (hat) { squash.remove(hat); hat.geometry.dispose(); hat = null; }
+      const list = name && HATS[name] ? HATS[name]() : [];
+      if (list.length) { hat = CS.mesh(CS.merge(list), CS.mat()); hat.position.y = TOP - 0.24; hat.receiveShadow = false; squash.add(hat); }
+    };
+    wear(o.hat);
     let pack = null;
     if (o.pack) {
       const belt = new THREE.Mesh(new THREE.TorusGeometry(R * 1.052, 0.05, 8, 48).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#0D1440' }));
@@ -105,7 +131,7 @@
       pack.group.scale.setScalar(0.56); pack.group.position.set(0, 0.52, -R * 0.9);
       squash.add(pack.group);
     }
-    const g = { root, tilt, squash, u, mat, pack, t: Math.random() * 10, stretch: 0, stretchV: 0, lift: 0.22, smile: [1, 1] };
+    const g = { root, tilt, squash, u, mat, pack, wear, t: Math.random() * 10, stretch: 0, stretchV: 0, lift: 0.22, smile: [1, 1] };
     /* a spring for squash and stretch: hit it with g.kick(n) */
     g.kick = n => { g.stretchV += n; };
     g.update = function (dt, s) {

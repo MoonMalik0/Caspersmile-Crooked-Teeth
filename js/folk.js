@@ -1,20 +1,55 @@
-/* Townsfolk, mints and sugar bugs. */
+/* Townsfolk, mints, and the mints you carry to spend. */
 (function () {
   'use strict';
   const CS = window.CS;
   const { clamp, lerp, damp, smooth, TAU } = CS;
+  const P = CS.paint;
 
-  /* ---------- townsfolk ----------
-     Each has a hat, a spot, and lines. The first line whose test passes is the one they say. */
-  CS.buildFolk = function (scene, town, places, G) {
+  /* ---------- people to talk to ----------
+     cast: [{ hat, at: [x, z], y, color, yaw, say: [[test, text], ...], hear: how far off they start talking, up: how high their words stand }]. The first line whose test passes is the one they say.
+     o.lean(): how crooked they stand, from 1 to 0. */
+  CS.makeFolk = function (scene, cast, G, o) {
+    o = Object.assign({ lean: () => 0 }, o);
+    const folk = cast.map((c, i) => {
+      const [x, z] = c.at, y = c.y === undefined ? CS.heightAt(x, z) : c.y, g = CS.makeGhost({ color: c.color || '#E3EBF5', hat: c.hat });
+      g.root.scale.setScalar(0.82); g.root.position.set(x, y, z); scene.add(g.root);
+      const a = (i * 2.4) % TAU, home = c.yaw !== undefined ? c.yaw : o.face ? Math.atan2(o.face.x - x, o.face.z - z) : 0;
+      g.root.rotation.y = home;
+      CS.col.add({ type: 'cyl', x, z, r: 0.55, y0: y - 1, y1: y + 1.4, thin: true });
+      return { g, c, x, y, z, home, lean: [Math.cos(a) * 0.3, Math.sin(a) * 0.3], near: false, hop: 0 };
+    });
+    const api = {
+      list: folk, talking: null,
+      update(dt) {
+        const p = G.player.pos, hush = G.here.hush && G.here.hush(); let best = null, bd = 1e9;
+        for (const f of folk) {
+          const dx = p.x - f.x, dz = p.z - f.z, d = Math.hypot(dx, dz);
+          f.g.root.visible = Math.hypot(G.camera.position.x - f.x, G.camera.position.z - f.z) < 85;
+          if (!f.g.root.visible) continue;
+          if (d < bd && d < (f.c.hear || 5.2) && Math.abs(p.y - f.y) < 4) { bd = d; best = f; }
+          f.g.root.rotation.y = CS.dampAng(f.g.root.rotation.y, d < 9 ? Math.atan2(dx, dz) : f.home, 4, dt);
+          const l = o.lean();
+          f.g.update(dt, { pitch: f.lean[0] * l, roll: f.lean[1] * l });
+        }
+        if (G.boss || hush) best = null;
+        if (best !== api.talking) { if (best) { best.g.kick(2.4); G.sfx('babble'); } api.talking = best; }
+      },
+      line(f) { for (const [test, text] of f.c.say) if (test()) return text; return ''; },
+      cheer() { folk.forEach((f, i) => setTimeout(() => f.g.kick(4), i * 90)); }
+    };
+    return api;
+  };
+
+  /* the town's twelve */
+  CS.townCast = function (town, places, G) {
     const has = k => G.has(k), n = () => G.count(), night = () => G.night > 0.6, L = CS.PLACES;
     const by = (i, d, along) => { const h = town.houses[i], p = CS.arch.off(h.s + (along || 0), d); return [p.x, p.z]; };
     const st = places.stonePath;
     const CAST = [
-      { hat: 'beret', at: [-4.6, 53.4], say: [[() => n() === 0, 'Welcome to Crooked Town. Every house here leans, and so do I.'], [() => n() < 4, 'Did you feel that? The whole street just moved.'], [() => n() < 12, 'I hung a picture today. It stayed level for a whole hour.'], [() => true, 'Dead straight. I keep walking out just to look at it.']] },
-      { hat: 'cap', at: [12.6, 49], say: [[night, 'Moon\u2019s up, so the Nightlong aligners are out. Look high, and look far.'], [() => !(has('moon') && has('stones') && has('snore') && has('lamps')), 'Some aligners only come out after dark. Ring the bell and see.'], [() => true, 'Day or night, it\u2019s still a lovely bell.']] },
+      { hat: 'beret', at: [4.8, 54], say: [[() => n() === 0, 'Welcome to Crooked Town. Every house here leans, and so do I.'], [() => n() < 4, 'Did you feel that? The whole street just moved.'], [() => n() < 12, 'I hung a picture today. It stayed level for a whole hour.'], [() => true, 'Dead straight. I keep walking out just to look at it.']] },
+      { hat: 'cap', at: [11.4, 48.4], hear: 3.6, say: [[night, 'Moon\u2019s up, so the Nightlong aligners are out. Look high, and look far.'], [() => !(has('moon') && has('stones') && has('snore') && has('lamps')), 'Some aligners only come out after dark. Ring the bell and see.'], [() => true, 'Day or night, it\u2019s still a lovely bell.']] },
       { hat: 'chef', at: by(6, 7.6, -0.012), say: [[() => n() < 5, 'Every cake I bake slides off the table. Every single one.'], [() => n() < 10, 'Flat cakes! Well. Flatter cakes.'], [() => true, 'Look at that. A cake that sits where you put it.']] },
-      { hat: 'straw', at: [47.4, 5.2], say: [[() => !has('garden'), 'One of my mint buds is humming. Give them a nudge and find out which.'], [() => true, 'You found it. The other buds are only mints. Help yourself.']] },
+      { hat: 'straw', at: [47.4, 5.2], say: [[() => !has('garden'), 'One of my mint buds is humming. Give them a nudge and find out which.'], [night, 'Midnight snacks about. They\u2019re the ones with wings.'], [() => true, 'You found it. The other buds are only mints. Help yourself.']] },
       { hat: 'helmet', at: [-46.4, 1.2], say: [[() => !has('quarry'), 'Sugar wall at the back. It won\u2019t budge if you push it. Dash at it.'], [() => true, 'Mind the sugar bugs. Dash into them and they go to bits.']] },
       { hat: 'sailor', at: [2.6, 22.6], say: [[() => !has('isle'), 'The lozenges drift in and out. Wait for one, then hop.'], [() => true, 'Ghosts can\u2019t swim. Ask me how I know.']] },
       { hat: 'cap', at: [L.brush.x + 4.4, L.brush.z + 3], say: [[() => !has('brush'), 'It\u2019s right at the top. Hop up the bristles, round and round.'], [() => !has('floss'), 'Take the floss down. There\u2019s something halfway along the line.'], [() => true, 'Lovely view up there, isn\u2019t it?']] },
@@ -24,37 +59,48 @@
       { hat: 'sailor', at: [st.x - st.uz * 1.8, st.z + st.ux * 1.8], say: [[() => has('stones'), 'You made it across and back. I just watched.'], [night, 'There. Stones, right across the water.'], [() => true, 'After dark, stones come up out of the sea. They go somewhere.']] },
       { hat: 'chef', at: [6.8, 62.6], say: [[() => has('lamps'), 'All five at once. I\u2019ve never managed that.'], [night, 'Five lanterns. Touch them all before the first one goes out.'], [() => true, 'My five lanterns only light at night, and never for long.']] }
     ];
-    const folk = CAST.map((c, i) => {
-      const [x, z] = c.at, y = CS.heightAt(x, z), g = CS.makeGhost({ color: '#E3EBF5', hat: c.hat });
-      g.root.scale.setScalar(0.82); g.root.position.set(x, y, z); scene.add(g.root);
-      const a = (i * 2.4) % TAU, home = Math.atan2(G.start.x - x, G.start.z - z);
-      g.root.rotation.y = home;
-      CS.col.add({ type: 'cyl', x, z, r: 0.55, y0: y - 1, y1: y + 1.4, thin: true });
-      return { g, c, x, y, z, home, lean: [Math.cos(a) * 0.3, Math.sin(a) * 0.3], near: false, hop: 0 };
-    });
+    return CAST;
+  };
+
+  /* ---------- mints: a trail to follow, and something to lose ----------
+     spots: [{ x, y, z }]. o.where(spot, m): moves the ones that sit on something that moves. o.hidden(spot): not there yet. */
+  const mintGeo = () => CS.merge([P(new THREE.TorusGeometry(0.27, 0.125, 9, 20), (x, y) => CS.mix('#0FBFA0', '#7DF5DE', smooth(-0.35, 0.35, y)))]);
+  const mintMat = () => CS.mat({ emissive: '#0E8F7C', emissiveIntensity: 0.35 });
+  CS.makeMints = function (scene, spots, G, o) {
+    o = Object.assign({ hidden: () => false }, o);
+    const im = new THREE.InstancedMesh(mintGeo(), mintMat(), Math.max(1, spots.length)); im.castShadow = true; im.frustumCulled = false; scene.add(im);
+    if (!spots.length) im.visible = false;
+    const M = spots.map((s, i) => ({ i, s, state: 0, t: 0, x: s.x || 0, y: s.y || 0, z: s.z || 0, hidden: o.hidden(s) })), order = [];
+    let combo = 0, comboT = 0;
     const api = {
-      list: folk, talking: null,
-      update(dt) {
-        const p = G.player.pos; let best = null, bd = 5.2;
-        for (const f of folk) {
-          const dx = p.x - f.x, dz = p.z - f.z, d = Math.hypot(dx, dz);
-          f.g.root.visible = Math.hypot(G.camera.position.x - f.x, G.camera.position.z - f.z) < 85;
-          if (!f.g.root.visible) continue;
-          if (d < bd && Math.abs(p.y - f.y) < 4) { bd = d; best = f; }
-          f.g.root.rotation.y = CS.dampAng(f.g.root.rotation.y, d < 9 ? Math.atan2(dx, dz) : f.home, 4, dt);
-          const l = town.lean;
-          f.g.update(dt, { pitch: f.lean[0] * l, roll: f.lean[1] * l });
+      list: M, total: M.length, got: 0, order,
+      place() { if (o.where) for (const m of M) o.where(m.s, m); },
+      show(test) { M.forEach(m => { if (m.hidden && test(m.s)) { m.hidden = false; m.pop = 0.0001; } }); },
+      /* the last ones picked up go back where they came from */
+      drop(n) { let k = 0; while (k < n && order.length) { const m = M[order.pop()]; m.state = 0; api.got--; k++; } return k; },
+      update(dt, t) {
+        const p = G.player.pos, py = p.y + 0.9; comboT -= dt; if (comboT <= 0) combo = 0;
+        for (const m of M) {
+          let s = 1, x = m.x, y = m.y + Math.sin(t * 2.2 + m.i * 0.7) * 0.09, z = m.z;
+          if (m.state === 2 || m.hidden) s = 0;
+          else {
+            if (m.pop) { m.pop = Math.min(1, m.pop + dt * 2.2); s = CS.ease.out(m.pop); y += Math.sin(m.pop * Math.PI) * 1.3; if (m.pop >= 1) m.pop = 0; }
+            if (m.state === 0 && !m.pop && G.playing()) { const dx = p.x - x, dy = py - y, dz = p.z - z; if (dx * dx + dy * dy + dz * dz < 5.2) { m.state = 1; m.t = 0; } }
+            if (m.state === 1) {
+              m.t += dt * 6.5; const k = clamp(m.t); x = lerp(x, p.x, k); y = lerp(y, py, k); z = lerp(z, p.z, k); s = 1 - k * 0.55;
+              if (k >= 1) { m.state = 2; order.push(m.i); api.got++; G.purse++; combo++; comboT = 1.3; G.sfx('mint', combo); s = 0; }
+            }
+          }
+          im.setMatrixAt(m.i, CS.matrix(x, y, z, 0, t * 2.4 + m.i * 0.4, 0, Math.max(s, 0.0001)));
         }
-        if (best !== api.talking) { if (best) { best.g.kick(2.4); G.sfx('babble'); } api.talking = best; }
-      },
-      line(f) { for (const [test, text] of f.c.say) if (test()) return text; return ''; },
-      cheer() { folk.forEach((f, i) => setTimeout(() => f.g.kick(4), i * 90)); }
+        im.instanceMatrix.needsUpdate = true;
+      }
     };
+    api.place();
     return api;
   };
 
-  /* ---------- mints: a trail to follow, and something to lose to a sugar bug ---------- */
-  CS.buildMints = function (scene, town, places, G) {
+  CS.townMints = function (scene, town, places, G) {
     const L = CS.PLACES, spots = [], put = (x, z, up, y) => spots.push({ x, y: (y === undefined ? CS.heightAt(x, z) : y) + (up || 1), z });
     for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU + 0.39; put(L.square.x + Math.cos(a) * 6.4, L.square.z - 3 + Math.sin(a) * 6.4); }
     for (const s of [0.07, 0.19, 0.31, 0.69, 0.8, 0.92]) for (let i = 0; i < 4; i++) { const p = CS.arch.off(s + i * 0.0125, 9.3); put(p.x, p.z); }
@@ -68,86 +114,79 @@
     for (const k of [0.25, 0.5, 0.75]) put(lerp(-36.4, -41.2, k), lerp(-38.6, -49.8, k), 1.4, 3.2);
     for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; put(L.quarry.x + 1 + Math.cos(a) * 6, L.quarry.z + Math.sin(a) * 6); }
     put(41, -34); put(43.4, -34);
-    const budFrom = spots.length;                        // the last eighteen come out of the mint buds
+    /* the last eighteen come out of the mint buds */
     places.buds.forEach(b => { for (let i = 0; i < 3; i++) spots.push({ bud: b, k: i }); });
-
-    const g = CS.merge([CS.paint(new THREE.TorusGeometry(0.27, 0.125, 9, 20), (x, y) => CS.mix('#0FBFA0', '#7DF5DE', smooth(-0.35, 0.35, y)))]);
-    const im = new THREE.InstancedMesh(g, CS.mat({ emissive: '#0E8F7C', emissiveIntensity: 0.35 }), spots.length); im.castShadow = true; im.frustumCulled = false; scene.add(im);
-    const M = spots.map((s, i) => ({ i, s, state: 0, t: 0, x: s.x || 0, y: s.y || 0, z: s.z || 0, hidden: !!s.bud }));
-    const v = new THREE.Vector3(), order = [];
-    let combo = 0, comboT = 0;
-    const api = {
-      list: M, total: 0, got: 0, order,
+    const v = new THREE.Vector3();
+    const api = CS.makeMints(scene, spots, G, {
+      hidden: s => !!s.bud,
       /* roofs move when the town straightens, so their mints move too */
-      place() {
-        for (const m of M) {
-          const s = m.s;
-          if (s.roof) { const h = s.roof; v.set(0, CS.toothRoof(h.T, h.w, h.d, h.h, 0, 0) + 1, 0).applyMatrix4(h.tilt.matrixWorld); m.x = v.x; m.y = v.y; m.z = v.z; }
-          else if (s.line) { places.zip.at(s.line, v); m.x = v.x; m.y = v.y - 1; m.z = v.z; }
-          else if (s.bud) { const a = (s.k / 3) * TAU + s.bud.i, r = 1.75; m.x = s.bud.x + Math.cos(a) * r; m.z = s.bud.z + Math.sin(a) * r; m.y = CS.heightAt(m.x, m.z) + 1.1; }
-        }
-      },
-      bud(b) { M.forEach(m => { if (m.s.bud === b) { m.hidden = false; m.pop = 0.0001; } }); },
-      drop(n) { let k = 0; while (k < n && order.length) { const m = M[order.pop()]; m.state = 0; api.got--; k++; } return k; },
-      update(dt, t) {
-        const p = G.player.pos, py = p.y + 0.9; comboT -= dt; if (comboT <= 0) combo = 0;
-        for (const m of M) {
-          let s = 1, x = m.x, y = m.y + Math.sin(t * 2.2 + m.i * 0.7) * 0.09, z = m.z;
-          if (m.state === 2 || m.hidden) s = 0;
-          else {
-            if (m.pop) { m.pop = Math.min(1, m.pop + dt * 2.2); s = CS.ease.out(m.pop); y += Math.sin(m.pop * Math.PI) * 1.3; if (m.pop >= 1) m.pop = 0; }
-            if (m.state === 0 && !m.pop && G.playing()) { const dx = p.x - x, dy = py - y, dz = p.z - z; if (dx * dx + dy * dy + dz * dz < 5.2) { m.state = 1; m.t = 0; } }
-            if (m.state === 1) {
-              m.t += dt * 6.5; const k = clamp(m.t); x = lerp(x, p.x, k); y = lerp(y, py, k); z = lerp(z, p.z, k); s = 1 - k * 0.55;
-              if (k >= 1) { m.state = 2; order.push(m.i); api.got++; combo++; comboT = 1.3; G.sfx('mint', combo); G.onMint(); s = 0; }
-            }
-          }
-          im.setMatrixAt(m.i, CS.matrix(x, y, z, 0, t * 2.4 + m.i * 0.4, 0, Math.max(s, 0.0001)));
-        }
-        im.instanceMatrix.needsUpdate = true;
+      where(s, m) {
+        if (s.roof) { const h = s.roof; v.set(0, CS.toothRoof(h.T, h.w, h.d, h.h, 0, 0) + 1, 0).applyMatrix4(h.tilt.matrixWorld); m.x = v.x; m.y = v.y; m.z = v.z; }
+        else if (s.line) { places.zip.at(s.line, v); m.x = v.x; m.y = v.y - 1; m.z = v.z; }
+        else if (s.bud) { const a = (s.k / 3) * TAU + s.bud.i, r = 1.75; m.x = s.bud.x + Math.cos(a) * r; m.z = s.bud.z + Math.sin(a) * r; m.y = CS.heightAt(m.x, m.z) + 1.1; }
       }
-    };
+    });
+    api.bud = b => api.show(s => s.bud === b);
     /* the bud with the aligner has no mints, so its three don't count */
-    api.recount = () => { api.total = M.filter(m => !(m.s.bud && m.s.bud.i === places.budWith)).length; };
-    api.recount(); api.place();
+    api.recount = () => { api.total = spots.filter(s => !(s.bud && s.bud.i === places.budWith)).length; };
+    api.recount();
     return api;
   };
 
-  /* ---------- sugar bugs: gumdrops with somewhere to be ---------- */
-  CS.buildBugs = function (scene, G) {
-    const C = CS.PLACES.quarry, P = CS.paint;
-    const mk = (a, b) => CS.merge([
-      P(CS.spin([[0.6, 0.12], [0.72, 0.2], [0.7, 0.42], [0.52, 0.82], [0.28, 1.04], [0.02, 1.1]], 22), (x, y, z) => CS.mix(a, b, clamp(smooth(0.1, 1, y) + (CS.noise(x * 13 + 30, (z + y) * 13 + 30) - 0.5) * 0.9))),
-      ...[-1, 1].map(s => P(CS.put(CS.spin([[0.035, 0], [0.03, 0.4], [0.1, 0.42], [0.1, 0.55], [0.02, 0.6]], 8), s * 0.16, 0.98, 0, 0, 0, -s * 0.42), b)),
-      ...[[0.4, 0.28], [-0.4, 0.28], [0.4, -0.28], [-0.4, -0.28]].map(([x, z]) => P(new THREE.SphereGeometry(0.16, 8, 6).translate(x, 0.12, z), a))
-    ]);
-    const mat = CS.mat(), bugs = [[3, 5, '#B14CE8', '#EBC2FF'], [-4, 5.5, '#F0528E', '#FFC3DC'], [-4.5, -4.5, '#B14CE8', '#EBC2FF'], [2.5, -4, '#F0528E', '#FFC3DC']].map(([dx, dz, a, b], i) => {
-      const m = CS.mesh(mk(a, b), mat); scene.add(m);
-      return { m, i, hx: C.x + dx, hz: C.z + dz, x: C.x + dx, z: C.z + dz, yaw: i * 1.6, t: i, gone: 0, s: 1, turn: 0 };
-    });
+  /* ---------- the purse: mints you win burst out and fly to you, and mints you lose are gone from it ---------- */
+  CS.makePurse = function (scene, G) {
+    const N = 60, im = new THREE.InstancedMesh(mintGeo(), mintMat(), N), bits = []; im.frustumCulled = false; im.castShadow = true; scene.add(im);
+    const none = CS.matrix(0, -500, 0, 0, 0, 0, 0.0001); for (let i = 0; i < N; i++) { bits.push({ on: false }); im.setMatrixAt(i, none); }
+    let next = 0, wasLive = false, combo = 0, comboT = 0;
+    G.purse = 0;
+    /* n mints burst out of (x, y, z) */
+    G.earn = (n, x, y, z) => {
+      for (let i = 0; i < n; i++) { const b = bits[next]; if (b.on) G.purse++; next = (next + 1) % N; const a = Math.random() * TAU, v = 2 + Math.random() * 2.5; Object.assign(b, { on: true, x, y, z, vx: Math.cos(a) * v, vy: 5 + Math.random() * 3, vz: Math.sin(a) * v, t: -Math.random() * 0.15, floor: CS.col.floor(x, z, y + 0.2).y + 0.45 }); }
+    };
+    G.lose = n => { n = Math.min(n, G.purse); G.purse -= n; const h = G.mints ? G.mints.drop(n) : 0; return Math.max(n, h); };
+    G.spend = n => { if (G.purse < n) return false; G.purse -= n; return true; };
     return {
-      list: bugs,
-      update(dt) {
-        const p = G.player.pos;
-        for (const b of bugs) {
-          b.t += dt;
-          if (b.gone > 0) { b.gone -= dt; b.s = damp(b.s, 0, 14, dt); if (b.gone <= 0) { b.x = b.hx; b.z = b.hz; } }
-          else {
-            b.s = damp(b.s, 1, 6, dt);
-            const dx = p.x - b.x, dz = p.z - b.z, d = Math.hypot(dx, dz), hunt = d < 8.5 && Math.abs(p.y - CS.heightAt(b.x, b.z)) < 2.6 && !G.player.hurt && G.playing() && Math.hypot(p.x - C.x, p.z - C.z) < 12;
-            b.turn -= dt; if (b.turn < 0) { b.turn = 1.5 + Math.random() * 2; b.want = Math.hypot(b.x - b.hx, b.z - b.hz) > 4 ? Math.atan2(b.hx - b.x, b.hz - b.z) : Math.random() * TAU; }
-            const want = hunt ? Math.atan2(dx, dz) : b.want; b.yaw = CS.dampAng(b.yaw, want, hunt ? 5 : 2, dt);
-            const v = hunt ? 5 : 1.7, nx = b.x + Math.sin(b.yaw) * v * dt, nz = b.z + Math.cos(b.yaw) * v * dt;
-            if (Math.hypot(nx - C.x, nz - C.z) < 10.2) { b.x = nx; b.z = nz; } else b.want = Math.atan2(C.x - b.x, C.z - b.z);
-            if (d < 1.35 && Math.abs(p.y - CS.heightAt(b.x, b.z)) < 1.5 && b.s > 0.7 && G.playing()) {
-              if (G.player.dashing() || (G.player.vel.y < -3 && p.y > CS.heightAt(b.x, b.z) + 0.5)) { b.gone = 16; G.sfx('pop'); G.pulse(b.x, p.y, b.z, 0.5); if (!G.player.dashing()) G.player.vel.y = 11; }
-              else if (!G.player.hurt) G.player.bump(dx / (d || 1), dz / (d || 1));
-            }
-          }
-          const hop = Math.abs(Math.sin(b.t * 6.5)); b.m.visible = b.s > 0.02;
-          b.m.position.set(b.x, CS.heightAt(b.x, b.z) + hop * 0.3, b.z); b.m.rotation.set(0, b.yaw, Math.sin(b.t * 6.5) * 0.09); b.m.scale.set(b.s * (1.05 - hop * 0.1), b.s * (0.9 + hop * 0.18), b.s * (1.05 - hop * 0.1));
+      update(dt, t) {
+        const p = G.player.pos, py = p.y + 0.9; let live = false; comboT -= dt; if (comboT <= 0) combo = 0;
+        for (let i = 0; i < N; i++) {
+          const b = bits[i]; if (!b.on) continue; live = true; b.t += dt;
+          if (b.t > 0.55) { const k = 1 - Math.exp(-(6 + b.t * 10) * dt); b.x = lerp(b.x, p.x, k); b.y = lerp(b.y, py, k); b.z = lerp(b.z, p.z, k); if (Math.hypot(b.x - p.x, b.y - py, b.z - p.z) < 0.6 || b.t > 3) { b.on = false; G.purse++; combo++; comboT = 0.8; G.sfx('mint', combo); im.setMatrixAt(i, none); continue; } }
+          else if (b.t > 0) { b.vy -= 22 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; if (b.y < b.floor) { b.y = b.floor; b.vy = Math.abs(b.vy) * 0.4; } }
+          im.setMatrixAt(i, CS.matrix(b.x, b.y, b.z, 0, t * 5 + i, 0, 0.92));
         }
+        if (live || wasLive) im.instanceMatrix.needsUpdate = true; wasLive = live;
       }
     };
   };
+
+  /* ---------- the town's own enemies: sugar bugs, two mint thieves, jellies by the harbour, and midnight snacks after dark ---------- */
+  CS.townFoes = function (W, G) {
+    const C = CS.PLACES.quarry, area = { x: C.x, z: C.z, r: 10.2 };
+    [[3, 5, '#B14CE8', '#EBC2FF'], [-4, 5.5, '#F0528E', '#FFC3DC'], [-4.5, -4.5, '#B14CE8', '#EBC2FF'], [2.5, -4, '#F0528E', '#FFC3DC']].forEach(([dx, dz, a, b]) => W.foes.add({ geo: CS.bugGeo(a, b), x: C.x + dx, z: C.z + dz, area, see: 8.5, speed: 5, r: 0.75, h: 1.05, color: b, back: 16, mints: 1 }));
+    const tell = 'A sugar bug has your mints. Dash into it to get them back.';
+    for (const [x, z, r] of [[52, 14, 9], [-30, -44, 8]]) W.foes.add({ geo: CS.bugGeo('#0FA58C', '#B9FFEF'), x, z, ai: 'thief', area: { x, z, r }, see: 8, speed: 5.6, flee: 7.6, takes: 5, r: 0.7, h: 1.05, color: '#8CF5DF', back: 45, mints: 3, tell });
+    const by = (s, d, o) => { const p = CS.arch.off(s, d); W.foes.add(Object.assign({ x: p.x, z: p.z }, o, { area: { x: p.x, z: p.z, r: o.area } })); };
+    by(0.155, 10.4, { geo: CS.bugGeo('#F0528E', '#FFC3DC'), area: 6, see: 8, color: '#FFC3DC', back: 40 }); by(0.86, 10.4, { geo: CS.bugGeo('#B14CE8', '#EBC2FF'), area: 6, see: 8, color: '#EBC2FF', back: 40 });
+    const jelly = c => CS.tone(CS.put(CS.roundBox(1.4, 1.25, 1.4, 0.34), 0, 0.62, 0), CS.shade(c, -0.12), CS.shade(c, 0.34));
+    by(0.27, -7.4, { geo: jelly('#FFB43A'), ai: 'hop', h: 1.3, area: 4.6, see: 8.5, leap: 3.8, color: '#FFC45E', mints: 2, back: 40 }); by(0.72, -7.4, { geo: jelly('#2FA6FF'), ai: 'hop', h: 1.3, area: 4.6, see: 8.5, leap: 3.8, color: '#7CC8FF', mints: 2, back: 40 });
+    const dark = () => G.night > 0.6, snack = o => Object.assign({ ai: 'fly', when: dark, s: 0, r: 0.75, h: 1.4, high: 2.5, see: 9.5, seeY: 3.4, color: '#E2A35C', mints: 3, back: 45 }, CS.snack(W.mat), o);
+    by(0.215, 10, snack({ area: 6.5 })); by(0.8, 10, snack({ area: 6.5 })); W.foes.add(snack({ x: 60, z: 3, area: { x: 60, z: 4, r: 7 } })); W.foes.add(snack({ x: C.x, z: C.z, area: { x: C.x, z: C.z, r: 8 } }));
+  };
+
+  /* ---------- a midnight snack: a biscuit with a bite out of it and a pair of wings ---------- */
+  CS.snack = function (mat) {
+    const n = 46, edge = t => { const d = Math.atan2(Math.sin(t - 0.85), Math.cos(t - 0.85)), b = smooth(0.62, 0.5, Math.abs(d)); return 0.74 * (1 - b * (0.3 + 0.07 * Math.abs(Math.sin(d * 8)))); };
+    const ring = (k, z) => Array.from({ length: n }, (_, i) => { const t = (i / n) * TAU, r = edge(t) * k; return [Math.cos(t) * r, 0.78 + Math.sin(t) * r, z]; });
+    const chip = (x, y, z) => P(CS.put(new THREE.SphereGeometry(0.1, 10, 7), x, 0.78 + y, z, 0, 0, 0, 1, 1, 0.5), '#5B2D22');
+    const body = CS.mesh(CS.merge([P(CS.loft([ring(0.02, 0.17), ring(0.86, 0.17), ring(0.98, 0.1), ring(1, 0), ring(0.98, -0.1), ring(0.86, -0.17), ring(0.02, -0.17)], true, true), '#E2A35C', 0.16), ...[1, -1].flatMap(s => [[-0.3, 0.3], [0.02, 0.05], [-0.42, -0.12], [0.28, -0.3], [-0.12, -0.44], [0.46, 0.0]].map(([x, y]) => chip(x * s, y, s * 0.17)))]), mat);
+    const g = new THREE.Group(), wing = s => { const w = CS.mesh(CS.merge([P(CS.put(new THREE.SphereGeometry(0.42, 16, 10), s * 0.4, 0.06, 0, 0, 0, s * 0.35, 1, 0.5, 0.14), '#FFFFFF', 0.3), P(CS.put(new THREE.SphereGeometry(0.28, 14, 9), s * 0.3, -0.14, 0, 0, 0, -s * 0.2, 1, 0.5, 0.14), '#DDE4FF', 0.3)]), mat); w.position.set(s * 0.6, 0.9, -0.06); g.add(w); return w; }, a = wing(1), b = wing(-1); g.add(body);
+    return { mesh: g, pose(f) { const k = 0.25 + Math.sin(f.t * (f.mode ? 26 : 15)) * 0.55; a.rotation.z = k; b.rotation.z = -k; } };
+  };
+
+  /* ---------- a sugar bug: a gumdrop with somewhere to be ---------- */
+  CS.bugGeo = (a, b) => CS.merge([
+    P(CS.spin([[0.6, 0.12], [0.72, 0.2], [0.7, 0.42], [0.52, 0.82], [0.28, 1.04], [0.02, 1.1]], 22), (x, y, z) => CS.mix(a, b, clamp(smooth(0.1, 1, y) + (CS.noise(x * 13 + 30, (z + y) * 13 + 30) - 0.5) * 0.9))),
+    ...[-1, 1].map(s => P(CS.put(CS.spin([[0.035, 0], [0.03, 0.4], [0.1, 0.42], [0.1, 0.55], [0.02, 0.6]], 8), s * 0.16, 0.98, 0, 0, 0, -s * 0.42), b)),
+    ...[[0.4, 0.28], [-0.4, 0.28], [0.4, -0.28], [-0.4, -0.28]].map(([x, z]) => P(new THREE.SphereGeometry(0.16, 8, 6).translate(x, 0.12, z), a))
+  ]);
 })();

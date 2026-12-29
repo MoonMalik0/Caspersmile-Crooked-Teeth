@@ -214,7 +214,8 @@
   }
 
   /* ---------- building it ---------- */
-  CS.buildTown = function (scene) {
+  /* clearings: [[x, z, r], ...], places with no tree standing in them. r: how far trees keep away, 3.6 if left out */
+  CS.buildTown = function (scene, clearings) {
     const rnd = CS.rng(714), town = { houses: [], signs: [], k: ROW.map(() => 0), lamps: [] };
     const scale = CS.arch.length / ROW.reduce((s, r) => s + KIND[r.k].mm, 0);
     const mat = CS.mat({ see: 1 });
@@ -261,7 +262,8 @@
     for (let i = 0; i < 6; i++) {
       const t = (i / 6) * TAU, x = CS.PLACES.square.x + Math.cos(t) * 15.6, z = CS.PLACES.square.z + 1 + Math.sin(t) * 15.6;
       if (z < 41) continue;
-      spot(spots.lamp, x, z, -t + Math.PI, 1, 0.24); CS.col.add({ type: 'cyl', x, z, r: 0.3, y0: 2, y1: 7.4, thin: true });
+      spot(spots.lamp, x, z, -t + Math.PI, 1, 0.24); if (i === 3 || i === 0) { spots.lamp.pop(); continue; }     // the goal stands at one of these, and the shop at the other
+      CS.col.add({ type: 'cyl', x, z, r: 0.3, y0: 2, y1: 7.4, thin: true });
     }
     for (let i = 0; i < 9; i++) {
       const s = 0.09 + i * 0.1025, p = CS.arch.off(s, -9.3);
@@ -290,6 +292,8 @@
     scatter(spots.bush, 34, 1.2, [0.5, 0.95], 0, 2.6);
     scatter(spots.tuft, 250, 0.4, [0.8, 1.5], 0);
     scatter(spots.flower, 170, 0.4, [0.9, 1.5], 0);
+    /* taken out afterwards, so every other tree stays where it was */
+    for (const k of ['puff', 'brush', 'bush', 'tuft', 'flower']) spots[k] = spots[k].filter(t => !(clearings || []).some(([x, z, r]) => Math.hypot(t.x - x, t.z - z) < (k === 'puff' || k === 'brush' ? r || 3.6 : 2.4)));
     for (const t of spots.puff.concat(spots.brush)) CS.col.add({ type: 'cyl', x: t.x, z: t.z, r: 0.42 * t.sc, y0: 0, y1: CS.heightAt(t.x, t.z) + 3 * t.sc, thin: true });
 
     scene.add(CS.instances(lampGeo(), matLean, spots.lamp), CS.instances(bench(), matLean, spots.bench));
@@ -297,7 +301,7 @@
     const bushGeo = CS.merge([[0, 0.45, 0, 0.95], [0.75, 0.3, 0.25, 0.68], [-0.7, 0.32, -0.2, 0.7], [0.1, 0.28, -0.7, 0.6]].map(([x, y, z, r]) =>
       CS.paint(new THREE.IcosahedronGeometry(r, 2).translate(x, y, z), (a, b) => CS.mix('#2FB592', '#A5F2D8', smooth(-0.1, 1.4, b)))));
     scene.add(CS.instances(bushGeo, CS.mat({ see: 2 }), spots.bush));
-    scene.add(CS.instances(tuft('#E9687F', '#FFB9BC'), CS.mat({ sway: 0.16 }), spots.tuft, false), CS.instances(flower(), CS.mat({ sway: 0.14 }), spots.flower, false));
+    scene.add(CS.instances(tuft('#E9687F', '#FFB9BC'), CS.mat({ sway: 0.16, bend: true }), spots.tuft, false), CS.instances(flower(), CS.mat({ sway: 0.14, bend: true }), spots.flower, false));
 
     /* bollards along the harbour edge */
     const boll = [];

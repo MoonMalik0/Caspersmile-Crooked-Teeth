@@ -267,23 +267,24 @@
       uTime: CS.uni.uTime, uNight: CS.uni.uNight, uPing: CS.uni.uPing, uPingA: CS.uni.uPingA, uPingC: CS.uni.uPingC,
       uH: { value: htex }, uFog: { value: new THREE.Color() }, uLightDir: { value: new THREE.Vector3(0, 1, 0) },
       uSkyLo: { value: new THREE.Color() }, uDusk: { value: 0 },
+      uDepth: CS.uni.uDepth, uDepthOn: CS.uni.uDepthOn, uLens: CS.uni.uLens, uNoise: CS.uni.uNoise, uWave: { value: 0.17 }, uFlowMap: { value: CS.flowMap({ half: HALF, height: CS.heightAt, sea: 0, wind: [0.62, -0.38] }) },
       cShal: { value: new THREE.Color('#7FE3F7') }, cMid: { value: new THREE.Color('#1FA5FF') }, cDeep: { value: new THREE.Color('#0A6FE0') }
     };
-    const sea = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    const sea = new THREE.Mesh(CS.waterGrid(980, 2.6), new THREE.ShaderMaterial({
       uniforms: seaU, transparent: true,
-      vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `
-        varying vec3 vW; uniform float uTime, uNight, uPingA, uDusk; uniform sampler2D uH; uniform vec4 uPing;
+      /* the surface really moves: small waves in deep water, and a slow breath in and out on the beach */
+      vertexShader: CS.GL.wave + `uniform sampler2D uH; void main(){ vec3 w = (modelMatrix * vec4(position, 1.)).xyz; vec2 uv = (w.xz + ${HALF.toFixed(1)}) / ${(2 * HALF).toFixed(1)}, e = step(vec2(0.), uv) * step(uv, vec2(1.)); float d = mix(5., max(-texture2D(uH, uv).r, 0.), e.x * e.y);
+        w.y += csWave(w.xz) * uWave * smoothstep(.5, 3.2, d) * smoothstep(190., 70., length(w.xz)) + sin(uTime * .8) * .035; csOut(w); }`,
+      fragmentShader: CS.GL.water + `
+        uniform float uNight, uPingA, uDusk; uniform sampler2D uH; uniform vec4 uPing;
         uniform vec3 uFog, uLightDir, uSkyLo, cShal, cMid, cDeep, uPingC;
-        float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float vq(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * f * (f * (f * 6. - 15.) + 10.);
-          return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
-        float vn(vec2 p){ return vq(p) * .5 + vq(mat2(.8, -.6, .6, .8) * p * 1.37 + 7.3) * .5; }
         void main(){
           vec2 uv = (vW.xz + ${HALF.toFixed(1)}) / ${(2 * HALF).toFixed(1)};
           vec2 e = smoothstep(vec2(0.), vec2(.04), uv) * smoothstep(vec2(0.), vec2(.04), 1. - uv);
           float h = mix(-5., texture2D(uH, uv).r, e.x * e.y), depth = max(-h, 0.);
-          float n = vn(vW.xz * .32 + vec2(uTime * .16, -uTime * .1)), n2 = vn(vW.xz * .9 - vec2(uTime * .22, uTime * .13));
+          /* the current carries the pattern along the coast */
+          vec2 run = mix(vec2(.62, -.38), (texture2D(uFlowMap, uv).rg - .5) * 2., e.x * e.y); vec4 A = csFlow(uNoise, vW.xz * .074, run, uTime * .15, .34);
+          float n = A.r, n2 = csFlow(uNoise, vW.xz * .098 + .5, run, uTime * .21, .3).a, lace = smoothstep(.45, .95, A.b), gap = csGap();
           float far = distance(vW.xz, cameraPosition.xz);
           vec3 c = mix(cDeep, cMid, exp(-depth * .3 + .2 * n));
           c = mix(c, cShal, smoothstep(.0, 1., exp(-depth * .95)));
@@ -292,12 +293,15 @@
           c += vec3(.09, .12, .13) * smoothstep(.54, .70, n * .55 + n2 * .45) * near * smoothstep(1.2, 3.4, depth);
           /* shoreline foam, and two rings that drift in */
           float lap = depth + (n2 - .5) * .34 + sin(uTime * .9 + n * 6.) * .06;
+          c = mix(c, vec3(1.), lace * (.30 * smoothstep(2.6, .3, depth) + .05) * near);
           float foam = smoothstep(.34, .22, lap);
           float ring = fract(depth * .62 + uTime * .11 + n * .28);
           foam = max(foam, smoothstep(.10, .02, abs(ring - .5)) * smoothstep(2.3, .5, depth) * .6);
+          /* and foam round everything that stands in the water, the ghost too */
+          foam = max(foam, smoothstep(.40, .16, gap + (n2 - .5) * .5)); foam = max(foam, smoothstep(.13, .03, abs(fract(gap * .95 - uTime * .34 + n * .3) - .5)) * smoothstep(1.5, .35, gap) * .55);
           c = mix(c, vec3(1.), foam * .92);
           vec3 V = normalize(cameraPosition - vW), Nn = normalize(vec3((n - .5) * .22, 1., (n2 - .5) * .22));
-          float fr = pow(1. - max(V.y, 0.), 4.);
+          float fr = pow(1. - clamp(V.y, 0., 1.), 4.);
           c = mix(c, uSkyLo, fr * .55);
           float gl = pow(max(dot(reflect(-V, Nn), uLightDir), 0.), 90.);
           vec3 night = c * vec3(.13, .20, .50) + vec3(.004, .008, .03);
@@ -306,7 +310,8 @@
           float pd = distance(vW.xz, uPing.xz) - uPing.w;
           c += uPingC * uPingA * smoothstep(1.2, 0., abs(pd)) * .8;
           c = mix(c, uFog, smoothstep(90., 330., far));
-          gl_FragColor = vec4(c, mix(1., .82, smoothstep(.5, .0, depth)));
+          /* clear where it is shallow, so you can see the bottom, and solid blue where it is deep */
+          float see = uDepthOn > .5 ? smoothstep(0., 2.5, min(gap, depth + .4)) : smoothstep(-.5, .5, depth); gl_FragColor = vec4(c, max(mix(.46, 1., see), foam));
           #include <colorspace_fragment>
         }`
     }));

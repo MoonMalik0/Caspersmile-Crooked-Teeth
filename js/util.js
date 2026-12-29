@@ -207,17 +207,25 @@
     uSee: { value: new THREE.Vector4(0, 0, 0, 0) },     // the ghost's middle, and 1 while things in front of it should clear
     uPingC: { value: new THREE.Color('#8FD8FF') },
     uWarm: { value: new THREE.Color('#FFC27A') },
-    uRim: { value: new THREE.Color('#DDF1FF') }
+    uRim: { value: new THREE.Color('#DDF1FF') },
+    uNoise: { value: null },                            // see maps.js
+    uWho: { value: new THREE.Vector4(0, -99, 0, 0) },   // where the ghost is: small plants lean away from it
+    uCurve: { value: new THREE.Vector2(0, 0) },         // level 9: how much the road bends sideways and down in the distance
+    uSkyAir: { value: new THREE.Vector4(0, 0, 0, 1) }   // shadows of drifting clouds, light ripples from water, the water's height, how far up they reach
   };
 
   const VERT_HEAD = `
     attribute float glow; varying float vGlow; varying vec3 vWPos;
-    uniform float uTime, uLean;
+    uniform float uTime, uLean; uniform vec4 uWho; uniform vec2 uCurve;
     #ifdef CS_LEAN
       attribute vec2 aLean;
     #endif
   `;
   const VERT_MOVE = `
+    #if defined(CS_BEND) && defined(USE_INSTANCING)
+      { vec3 csO = instanceMatrix[3].xyz, csA = vec3(csO.x - uWho.x, 0., csO.z - uWho.z); float csN = length(csA), csP = smoothstep(1.9, .35, csN) * smoothstep(1.7, .5, abs(csO.y - uWho.y)) * uWho.w * clamp(position.y, 0., 1.4);
+        vec3 csG = (csA / max(csN, .01)) * mat3(instanceMatrix) / dot(instanceMatrix[1].xyz, instanceMatrix[1].xyz); transformed.xz += csG.xz * csP * .85; transformed.y -= csP * .42; }
+    #endif
     #if defined(CS_SWAY) && defined(USE_INSTANCING)
       { float csw = sin(uTime * 1.5 + instanceMatrix[3].x * .33 + instanceMatrix[3].z * .27);
         float csh = max(position.y, 0.); transformed.xz += vec2(1., .55) * csw * csh * csh * CS_SWAY; }
@@ -231,11 +239,15 @@
       #ifdef USE_INSTANCING
         csW = instanceMatrix * csW;
       #endif
-      vWPos = (modelMatrix * csW).xyz; vGlow = glow; }
+      vWPos = (modelMatrix * csW).xyz; vGlow = glow;
+      #ifdef CS_CURVE
+        float csV = max(0., -vWPos.z - 6.); mvPosition = viewMatrix * vec4(vWPos.x + uCurve.x * csV * csV, vWPos.y - uCurve.y * csV * csV, vWPos.z, 1.); gl_Position = projectionMatrix * mvPosition;
+      #endif
+    }
   `;
   const FRAG_HEAD = `
     varying float vGlow; varying vec3 vWPos;
-    uniform float uNight, uPingA; uniform vec4 uPing, uSee; uniform vec3 uPingC, uWarm, uRim;
+    uniform float uTime, uNight, uPingA; uniform vec4 uPing, uSee, uSkyAir; uniform vec3 uPingC, uWarm, uRim; uniform sampler2D uNoise;
   `;
   /* Anything between the camera and the ghost opens up around it. Leaves right by the camera clear as well (CS_SEE 2). */
   const FRAG_SEE = `
@@ -254,13 +266,21 @@
   const FRAG_LIGHT = `
     { float csR = pow(1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.), 3.);
       totalEmissiveRadiance += uRim * diffuseColor.rgb * csR * .22 * (1. - uNight * .55);
+      /* curvature: how fast the surface turns here. Edges that stick out catch the light, hollows stay a little darker */
+      vec3 csX = dFdx(vViewPosition), csY = dFdy(vViewPosition); float csF = dot(csX, csX) + dot(csY, csY), csC = -(dot(dFdx(normal), csX) + dot(dFdy(normal), csY)) / max(csF, 1e-7), csM = smoothstep(.016, .0005, csF);
+      diffuseColor.rgb = mix(diffuseColor.rgb, min(diffuseColor.rgb * 1.16 + .085, vec3(1.)), smoothstep(1.1, 6., csC) * csM * .85) * (1. - smoothstep(-.5, -4., csC) * csM * .24);
+      /* two layers of noise drift over the land in different directions, and make the shadows of clouds */
+      if (uSkyAir.x > .001) { float csQ = texture2D(uNoise, vWPos.xz * .0046 + uTime * vec2(.0040, .0024)).r * .64 + texture2D(uNoise, vWPos.xz * .0108 - uTime * vec2(.0031, .0012)).r * .36; diffuseColor.rgb *= 1. - uSkyAir.x * smoothstep(.50, .63, csQ); }
+      /* light that water throws on whatever is in it or just above it */
+      if (uSkyAir.y > .001) { float csW = smoothstep(uSkyAir.z + uSkyAir.w, uSkyAir.z - .2, vWPos.y); if (csW > 0.) { vec2 csK = (vWPos.xz + vWPos.y * vec2(.74, .58)) * .085; float csL = min(texture2D(uNoise, csK + uTime * vec2(.011, .006)).b, texture2D(uNoise, csK * 1.17 - uTime * vec2(.008, .012) + .4).b); totalEmissiveRadiance += diffuseColor.rgb * csL * csL * csW * uSkyAir.y; } }
       float csD = distance(vWPos.xz, uPing.xz) - uPing.w;
       float csP = uPingA * (smoothstep(1.1, 0., abs(csD)) * .85 + smoothstep(-7., 0., csD) * step(csD, 0.) * .28);
       /* by day the pulse tints things blue, because adding light to white walls would only bleach them */
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03, .36, 1.), min(csP * 1.9, .9) * (1. - uNight));
       totalEmissiveRadiance += uPingC * csP * mix(.12, 1., uNight);
-      totalEmissiveRadiance += uWarm * vGlow * uNight;
-      diffuseColor.rgb *= 1. - vGlow * uNight * .85; }
+      /* above 0 it shines warm at night, like a lamp. Below 0 it shines in its own colour */
+      float csU = max(vGlow, 0.), csI = max(-vGlow, 0.) * uNight; totalEmissiveRadiance += uWarm * csU * uNight + diffuseColor.rgb * csI; csOver += uWarm * csU * uNight * .5 + diffuseColor.rgb * csI * .3;
+      diffuseColor.rgb *= 1. - csU * uNight * .85; }
   `;
 
   function inject(sh, frag) {
@@ -275,20 +295,22 @@
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + FRAG_LIGHT);
   }
 
-  /* opts.lean: instances have an aLean attribute. opts.sway: how far tips move in the wind.
+  /* opts.lean: instances have an aLean attribute. opts.sway: how far tips move in the wind. opts.bend: small plants that lean away from the ghost.
      opts.see: 1 opens up when it hides the ghost, 2 also clears right in front of the camera. */
   CS.mat = function (opts) {
     const o = Object.assign({}, opts), defs = {};
     if (o.lean) defs.CS_LEAN = '';
     if (o.sway) defs.CS_SWAY = o.sway.toFixed(4);
+    if (o.bend) defs.CS_BEND = '';
     if (o.see) defs.CS_SEE = o.see;
-    const key = 'cs' + (o.lean ? 'L' : '') + (o.sway || '') + (o.see ? 'S' + o.see : '');
-    delete o.lean; delete o.sway; delete o.see;
+    if (o.curve) defs.CS_CURVE = '';
+    const key = 'cs' + (o.lean ? 'L' : '') + (o.sway || '') + (o.bend ? 'B' : '') + (o.see ? 'S' + o.see : '') + (o.curve ? 'C' : '');
+    delete o.curve; delete o.lean; delete o.sway; delete o.bend; delete o.see;
     const m = new THREE.MeshLambertMaterial(Object.assign({ vertexColors: true }, o));
     m.defines = Object.assign(m.defines || {}, defs);
     m.onBeforeCompile = sh => inject(sh, true);
     m.customProgramCacheKey = () => key;
-    if (defs.CS_LEAN !== undefined || defs.CS_SWAY) {
+    if (defs.CS_LEAN !== undefined || defs.CS_SWAY || defs.CS_BEND !== undefined) {
       const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
       d.defines = Object.assign({}, d.defines, defs);
       d.onBeforeCompile = sh => inject(sh, false);

@@ -1,5 +1,4 @@
-/* What the worlds beyond the town are built from: ground, platforms, people, mints and signs.
-   Each world file gets one kit, called K. The machines and challenges are added to it by props.js, and bosses by boss.js. */
+/* What the extra parts of the town are built from: ground, platforms, people, mints and signs. The kit is called K. The machines and challenges are added to it by props.js. */
 (function () {
   'use strict';
   const CS = window.CS;

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <title>Crooked Town by Caspersmile</title>
-<meta name="description" content="A 3D game. The whole town is leaning. Find the hidden aligners, explore four other worlds, beat their bosses and pull it straight.">
+<meta name="description" content="A 3D game. The whole town is leaning. Find the hidden aligners to pull it straight, and play the mazes to win prizes.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0092FF">
-<link rel="stylesheet" href="css/font.css?v=5">
-<link rel="stylesheet" href="css/game.css?v=5">
+<link rel="stylesheet" href="css/font.css?v=3">
+<link rel="stylesheet" href="css/game.css?v=3">
 </head>
 
-<!-- The products, their photos and their discount codes are in js/codes.js -->
+<!-- The prizes, their codes and the words of the first two screens are in js/offer.js -->
 <body data-state="load">
 
 <canvas id="view" aria-label="A 3D island town to explore"></canvas>
@@ -34,20 +34,14 @@
   </div>
   <div id="use" class="pin" hidden><kbd>E</kbd><span id="use-t"></span></div>
   <div id="say" class="pin" hidden></div>
-  <p id="note" role="status"></p>
   <p id="task" hidden></p>
-  <div id="boss" hidden>
-    <p id="boss-n"></p>
-    <div id="boss-hp" role="img"></div>
-    <div id="hearts" role="img"></div>
-  </div>
-  <div id="banner"><p id="banner-n"></p><p id="banner-l"></p></div>
+  <p id="note" role="status"></p>
   <div id="card" hidden>
     <p class="n"><b id="card-n">1</b> <span id="card-of">of 12</span></p>
     <p id="card-k"></p>
     <p id="card-w"></p>
   </div>
-  <!-- in a level: its product, drawn live by show.js, and how it is going -->
+  <!-- in a level: the prize you are playing for, drawn live by show.js, and how it is going -->
   <div id="run" hidden>
     <div id="run-p"></div>
     <div id="run-in">
@@ -76,12 +70,23 @@
       <p id="lead"></p>
       <div class="row">
         <button id="play" class="big" type="button">Play</button>
-        <button id="levels" class="plain" type="button">Levels</button>
+        <button id="levels" class="plain" type="button" hidden>Levels</button>
         <button id="again" class="plain" type="button" hidden>Start again</button>
       </div>
     </div>
   </div>
 </main>
+
+<!-- before a new game: the note with the prizes, then how to play. The prizes and the big keys stand in the 3D scene behind the words, see js/stage.js -->
+<section id="offer" class="step" role="dialog" aria-labelledby="offer-h" aria-describedby="offer-t offer-l">
+  <div><h2 id="offer-h"></h2><p id="offer-t"></p></div>
+  <ul id="offer-l" class="quiet"></ul>
+  <button id="agree" class="big" type="button">Agree</button>
+</section>
+<section id="how" class="step" role="dialog" aria-labelledby="how-h" aria-describedby="how-t">
+  <div><h2 id="how-h"></h2><p id="how-t"></p></div>
+  <button id="start" class="big" type="button">Start game</button>
+</section>
 
 <!-- paused -->
 <section id="menu" class="panel" role="dialog" aria-modal="true" aria-labelledby="menu-h" hidden>
@@ -89,21 +94,20 @@
   <h2 id="menu-h">Paused</h2>
   <p id="menu-s"></p>
   <button id="resume" class="big" type="button">Resume</button>
-  <dl id="places"></dl>
   <div class="rows">
-    <button id="leave" type="button" hidden><span id="leave-t">Go back to town</span></button>
-    <button id="row-shop" type="button"><span>The shop and its levels</span><b id="set-shop"></b></button>
+    <button id="leave" type="button" hidden><span>Leave the level</span></button>
+    <button id="row-ladder" type="button"><span>Levels and prizes</span><b id="set-ladder"></b></button>
     <button id="row-sound" type="button"><span>Sound</span><b id="set-sound">On</b></button>
     <button id="row-look" class="keys" type="button"><span>Mouse look</span><b id="set-look">Drag</b></button>
     <button id="reset" type="button"><span>Start again</span></button>
   </div>
   <div id="sure" hidden>
-    <p>Start again? Everything you have found and won will be put back.</p>
+    <p id="sure-t"></p>
     <div class="row"><button id="yes" type="button">Start again</button><button id="no" type="button">Keep playing</button></div>
   </div>
   <p id="menu-k" class="run"></p>
   <dl class="keys walk">
-    <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd>
+    <dt>Arrow keys</dt><dd>Move</dd>
     <dt>Mouse</dt><dd>Look around</dd>
     <dt><kbd>Space</kbd></dt><dd>Jump, jump again, hold to glide</dd>
     <dt><kbd>F</kbd></dt><dd>Dash, and knock enemies out</dd>
@@ -120,20 +124,34 @@
   </dl>
 </section>
 
-<!-- the shop on the square: its nine products, how to get each one back, and their codes -->
-<section id="corner" class="panel" role="dialog" aria-modal="true" aria-labelledby="corner-h" hidden>
-  <div class="top"><h2 id="corner-h">The shop</h2><p id="corner-s"></p></div>
-  <ol id="stock"></ol>
-  <article id="one" aria-live="polite"></article>
-  <button id="corner-x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+<!-- all six levels, what they win and the codes won so far -->
+<section id="ladder" class="panel" role="dialog" aria-modal="true" aria-labelledby="ladder-h" hidden>
+  <h2 id="ladder-h">Levels and prizes</h2>
+  <ol id="steps"></ol>
+  <button id="ladder-x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
 </section>
-<!-- a product that has just come back, with its discount code. It opens in the game itself, which goes on behind it -->
-<section id="prize" role="dialog" aria-label="A product is back in the shop" hidden></section>
-<!-- no lives left in a level -->
+<!-- what a level has just won, with its code. It opens in the town itself, which goes on behind it -->
+<section id="prize" role="dialog" aria-label="Your prize" hidden></section>
+<!-- no lives left in a level, the prize you still have, and how long the level stays closed -->
 <section id="over" class="panel" role="dialog" aria-modal="true" aria-labelledby="over-h" hidden>
   <h2 id="over-h">Out of lives</h2>
   <p id="over-s"></p>
+  <div id="over-p" hidden></div>
+  <p id="over-w" role="timer" hidden></p>
   <div class="row"><button id="retry" class="big" type="button">Try again</button><button id="quit" class="plain" type="button">Leave the level</button></div>
+</section>
+
+<!-- the still popup on the opening screen: the major discounts. Its words are in js/offer.js, its picture is drawn by js/deal.js -->
+<section id="deal" role="dialog" aria-modal="true" aria-labelledby="deal-h" aria-describedby="deal-t deal-l" hidden>
+  <div class="sheet">
+    <canvas id="deal-p" aria-hidden="true"></canvas>
+    <h2 id="deal-h"></h2>
+    <p id="deal-t"></p>
+    <div id="deal-a"></div>
+    <ul id="deal-l"></ul>
+    <button id="deal-go" class="big" type="button">Play</button>
+    <button id="deal-x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+  </div>
 </section>
 
 <!-- finished -->
@@ -146,10 +164,10 @@
     <dt>Best time</dt><dd id="end-best"></dd>
     <dt>Aligners</dt><dd id="end-found"></dd>
     <dt>Mints</dt><dd id="end-mints"></dd>
+    <dt id="end-pk" hidden>Prize</dt><dd id="end-prize" hidden></dd>
   </dl>
-  <div id="end-code" class="code" hidden><p class="k">Your discount code</p><b></b><button type="button">Copy</button><p class="n"></p></div>
   <div class="row">
-    <a id="shop" class="big" target="_blank" rel="noopener">Visit the shop</a>
+    <button id="go-level" class="big" type="button"></button>
     <button id="roam" class="big" type="button">Keep exploring</button>
     <button id="replay" class="plain" type="button">Play again</button>
   </div>
@@ -166,53 +184,45 @@
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 <script>if (!window.THREE) document.body.dataset.state = 'fail';</script>
-<script src="js/codes.js?v=5"></script>
-<script src="js/util.js?v=5"></script>
-<script src="js/maps.js?v=5"></script>
-<script src="js/lens.js?v=5"></script>
-<script src="js/smoke.js?v=5"></script>
-<script src="js/fire.js?v=5"></script>
-<script src="js/brand.js?v=5"></script>
-<script src="js/world.js?v=5"></script>
-<script src="js/col.js?v=5"></script>
-<script src="js/air.js?v=5"></script>
-<script src="js/town.js?v=5"></script>
-<script src="js/aligner.js?v=5"></script>
-<script src="js/ghost.js?v=5"></script>
-<script src="js/goods.js?v=5"></script>
-<script src="js/show.js?v=5"></script>
-<script src="js/places.js?v=5"></script>
-<script src="js/items.js?v=5"></script>
-<script src="js/folk.js?v=5"></script>
-<script src="js/foes.js?v=5"></script>
-<script src="js/kit.js?v=5"></script>
-<script src="js/grow.js?v=5"></script>
-<script src="js/danger.js?v=5"></script>
-<script src="js/props.js?v=5"></script>
-<script src="js/boss.js?v=5"></script>
-<script src="js/realms.js?v=5"></script>
-<script src="js/games.js?v=5"></script>
-<script src="js/player.js?v=5"></script>
-<script src="js/camera.js?v=5"></script>
-<script src="js/fx.js?v=5"></script>
-<script src="js/audio.js?v=5"></script>
-<script src="js/input.js?v=5"></script>
-<script src="js/ui.js?v=5"></script>
-<script src="js/w-candy.js?v=5"></script>
-<script src="js/w-breakfast.js?v=5"></script>
-<script src="js/w-dream.js?v=5"></script>
-<script src="js/w-bath.js?v=5"></script>
-<script src="js/corner.js?v=5"></script>
-<script src="js/arcade.js?v=5"></script>
-<script src="js/level1.js?v=5"></script>
-<script src="js/level2.js?v=5"></script>
-<script src="js/level3.js?v=5"></script>
-<script src="js/level4.js?v=5"></script>
-<script src="js/level5.js?v=5"></script>
-<script src="js/level6.js?v=5"></script>
-<script src="js/level7.js?v=5"></script>
-<script src="js/level8.js?v=5"></script>
-<script src="js/level9.js?v=5"></script>
-<script src="js/main.js?v=5"></script>
+<script src="js/offer.js?v=3"></script>
+<script src="js/util.js?v=3"></script>
+<script src="js/maps.js?v=3"></script>
+<script src="js/lens.js?v=3"></script>
+<script src="js/smoke.js?v=3"></script>
+<script src="js/fire.js?v=3"></script>
+<script src="js/brand.js?v=3"></script>
+<script src="js/world.js?v=3"></script>
+<script src="js/col.js?v=3"></script>
+<script src="js/air.js?v=3"></script>
+<script src="js/town.js?v=3"></script>
+<script src="js/aligner.js?v=3"></script>
+<script src="js/ghost.js?v=3"></script>
+<script src="js/goods.js?v=3"></script>
+<script src="js/figures.js?v=3"></script>
+<script src="js/show.js?v=3"></script>
+<script src="js/places.js?v=3"></script>
+<script src="js/items.js?v=3"></script>
+<script src="js/folk.js?v=3"></script>
+<script src="js/foes.js?v=3"></script>
+<script src="js/kit.js?v=3"></script>
+<script src="js/grow.js?v=3"></script>
+<script src="js/danger.js?v=3"></script>
+<script src="js/props.js?v=3"></script>
+<script src="js/retainer.js?v=3"></script>
+<script src="js/realms.js?v=3"></script>
+<script src="js/games.js?v=3"></script>
+<script src="js/player.js?v=3"></script>
+<script src="js/camera.js?v=3"></script>
+<script src="js/fx.js?v=3"></script>
+<script src="js/audio.js?v=3"></script>
+<script src="js/input.js?v=3"></script>
+<script src="js/ui.js?v=3"></script>
+<script src="js/prizes.js?v=3"></script>
+<script src="js/arcade.js?v=3"></script>
+<script src="js/mazes.js?v=3"></script>
+<script src="js/maze.js?v=3"></script>
+<script src="js/stage.js?v=3"></script>
+<script src="js/deal.js?v=3"></script>
+<script src="js/main.js?v=3"></script>
 </body>
 </html>

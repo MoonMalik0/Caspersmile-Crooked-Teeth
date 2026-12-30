@@ -1,4 +1,4 @@
-/* The nine products as 3D models, in the same order as in codes.js. Shapes and print are copied by eye from the photos on
+/* The products as 3D models. Only the first one, the Dental Impression Kit, is used here: it is what holds the sweets still in the mazes. Shapes and print are copied by eye from the photos on
    their pages in the shop, so check them against the real thing before the game goes public.
    CS.makeGood(i): the whole product, just fitting inside a ball of radius 1.
    CS.goodPart(name): one piece of it for the games, its longest side 1: tray, led, pen, puller, chewie, sonic, tablet, bottle, brush. */

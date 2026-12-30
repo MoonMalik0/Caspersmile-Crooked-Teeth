@@ -1,4 +1,4 @@
-/* Crooked Town: builds the island, opens the doors to the other worlds, then runs the game.
+/* Crooked Town: builds the island, then runs the game. Title, the note with the prizes, how to play, the town, and the mazes behind its door.
    CS.game (G here) is the one object the other files talk to. */
 (function () {
   'use strict';
@@ -6,26 +6,21 @@
   if (!window.THREE || !CS) return;
   const { clamp, lerp, smooth, ease, TAU } = CS;
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
-  const PIECES = 4, DOORS = [[-16.4, 45.7], [16.4, 45.7], [-15, 57.5], [15, 57.5]], STAND = [-9.6, 61.6, 9], CAMP = [-4.4, 65.4, 5];
+  const DOOR = [6.4, 55.5], STAND = [-9.6, 61.6, 9], CAMP = [-4.4, 65.4, 5];      // what stands on the square, so nothing else is put there
 
   const G = (CS.game = {
-    state: 'load',                              // load, title, play, pickup, boss, travel, finale, end, level
+    state: 'load',                              // load, title, offer, how, play, pickup, prize, travel, finale, end, level
     paused: false, panel: null, night: 0, turning: false, wipe: 0, near: null, here: null, home: null, boss: null,
     time: 0, clock: 0,                          // time spent playing, and time since the page opened
-    start: { x: 0, z: 62.4 }, hats: new Set(), hat: null, books: {}, worlds: {},
+    start: { x: 0, z: 62.4 }, hats: new Set(), hat: null,
     calm: matchMedia('(prefers-reduced-motion: reduce)').matches
   });
-  /* what is remembered about each world, whether or not it has been built yet */
-  const book = id => G.books[id] || (G.books[id] = { found: [], mints: [], flags: {}, boss: 0, piece: 0, total: 0 });
-
   /* ---------- small services the other files use ---------- */
   G.has = key => G.home.items.list.some(o => o.key === key && o.found);
-  G.count = () => G.home.items.list.reduce((n, o) => n + (o.found ? 1 : 0), 0);                         // in the town
-  G.pieces = () => CS.WORLDS.reduce((n, d) => n + (book(d.id).piece ? 1 : 0), 0);
-  G.found = () => G.count() + CS.WORLDS.reduce((n, d) => n + book(d.id).found.length, 0);               // everywhere
-  G.outOf = () => CS.TOTAL + CS.WORLDS.reduce((n, d) => n + d.keys.length, 0);
-  G.mintsGot = () => G.home.mints.got + CS.WORLDS.reduce((n, d) => n + book(d.id).mints.length, 0);
-  G.mintsAll = () => G.home.mints.total + CS.WORLDS.reduce((n, d) => n + (book(d.id).total || 0), 0);
+  G.count = G.found = () => G.home.items.list.reduce((n, o) => n + (o.found ? 1 : 0), 0);
+  G.outOf = () => CS.TOTAL;
+  G.mintsGot = () => G.home.mints.got;
+  G.mintsAll = () => G.home.mints.total;
   G.playing = () => G.state === 'play';
   G.canCollect = () => G.state === 'play' && G.player.sink <= 0 && !G.boss;
   G.sfx = (name, n) => G.audio.sfx(name, n);
@@ -55,30 +50,25 @@
 
   /* ---------- saving ---------- */
   G.save = () => {
-    if (!G.home || !G.home.items) return; const H = G.home;
-    if (G.here !== H) { const b = G.here.book; b.found = G.here.items.list.filter(o => o.found).map(o => o.key); b.mints = G.here.mints.order.slice(); }
+    if (G.demo || !G.home || !G.home.items) return; const H = G.home;
     CS.store.set('save', {
-      v: 2, found: H.items.list.filter(o => o.found).map(o => o.key), mints: H.mints.order.slice(), time: Math.round(G.time), purse: G.purse, hats: [...G.hats], hat: G.hat, worlds: G.books,
-      night: (G.here === H ? G.night : G.townNight) > 0.5 ? 1 : 0, bud: G.places.budWith, open: G.places.buds.filter(b => b.want).map(b => b.i), wall: !!G.places.wallBroken, lamps: G.places.lanterns.done, ended: !!G.ended, did, shop: G.shop.pack()
+      v: 1, found: H.items.list.filter(o => o.found).map(o => o.key), mints: H.mints.order.slice(), time: Math.round(G.time), purse: G.purse, hats: [...G.hats], hat: G.hat,
+      night: G.night > 0.5 ? 1 : 0, bud: G.places.budWith, open: G.places.buds.filter(b => b.want).map(b => b.i), wall: !!G.places.wallBroken, lamps: G.places.lanterns.done, ended: !!G.ended, did, prizes: G.prizes.pack()
     });
   };
-  /* a save that is damaged keeps only what still makes sense. Saves from before there were other worlds still load. */
+  /* a save that is damaged keeps only what still makes sense */
   function tidy(s) {
-    if (!s || (s.v !== 1 && s.v !== 2) || !Array.isArray(s.found) || !Array.isArray(s.mints)) return null;
-    const only = (list, all) => Array.isArray(list) ? [...new Set(list)].filter(v => all.includes(v)) : [], buds = G.places.buds.map(b => b.i), whole = v => (Number.isInteger(v) && v >= 0 ? v : 0), mints = only(s.mints, G.home.mints.list.map(m => m.i)), worlds = {};
-    for (const d of CS.WORLDS) {
-      const w = s.worlds && typeof s.worlds === 'object' && s.worlds[d.id]; if (!w || typeof w !== 'object') continue;
-      worlds[d.id] = { found: only(w.found, d.keys), mints: Array.isArray(w.mints) ? [...new Set(w.mints)].filter(v => Number.isInteger(v) && v >= 0 && v < 1000) : [], flags: w.flags && typeof w.flags === 'object' && !Array.isArray(w.flags) ? w.flags : {}, boss: w.boss ? 1 : 0, piece: w.boss && w.piece ? 1 : 0, total: whole(w.total) };
-    }
+    if (!s || s.v !== 1 || !Array.isArray(s.found) || !Array.isArray(s.mints)) return null;
+    const only = (list, all) => Array.isArray(list) ? [...new Set(list)].filter(v => all.includes(v)) : [], buds = G.places.buds.map(b => b.i), whole = v => (Number.isInteger(v) && v >= 0 ? v : 0), mints = only(s.mints, G.home.mints.list.map(m => m.i));
     const hats = only(s.hats, CS.HAT_LIST.concat(CS.HAT_WON).map(h => h[0]));
     return {
-      found: only(s.found, G.home.items.list.map(o => o.key)), mints, open: only(s.open, buds), worlds, hats, hat: hats.includes(s.hat) ? s.hat : null, purse: s.v === 1 ? mints.length : whole(s.purse),
-      bud: buds.includes(s.bud) ? s.bud : G.places.budWith, time: Number.isFinite(s.time) && s.time > 0 ? s.time : 0, old: s.v === 1, ended: !!s.ended,
-      night: s.night ? 1 : 0, wall: !!s.wall, lamps: !!s.lamps, did: s.did && typeof s.did === 'object' ? s.did : {}, shop: G.shop.tidy(s.shop)
+      found: only(s.found, G.home.items.list.map(o => o.key)), mints, open: only(s.open, buds), hats, hat: hats.includes(s.hat) ? s.hat : null, purse: whole(s.purse),
+      bud: buds.includes(s.bud) ? s.bud : G.places.budWith, time: Number.isFinite(s.time) && s.time > 0 ? s.time : 0, ended: !!s.ended,
+      night: s.night ? 1 : 0, wall: !!s.wall, lamps: !!s.lamps, did: s.did && typeof s.did === 'object' ? s.did : {}, prizes: G.prizes.tidy(s.prizes)
     };
   }
   function restore(s) {
-    const H = G.home; Object.assign(did, s.did); G.time = s.time; G.places.budWith = s.bud; H.mints.recount(); G.books = s.worlds; G.purse = s.purse; G.ended = s.ended; G.shop.restore(s.shop);
+    const H = G.home; Object.assign(did, s.did); G.time = s.time; G.places.budWith = s.bud; H.mints.recount(); G.purse = s.purse; G.ended = s.ended; G.prizes.restore(s.prizes);
     s.open.forEach(i => { const b = G.places.buds[i]; G.places.openBud(b, true); if (i !== s.bud) H.mints.bud(b); });
     if (s.wall) G.places.breakWall(true);
     if (s.lamps) G.places.finishLanterns();
@@ -91,13 +81,14 @@
 
   /* ---------- day and night, in the town ---------- */
   function setNight(n) { G.night = n; G.world.setNight(n); G.town.setNight(n); G.audio.night = n; }
-  G.turnTo = n => { G.turning = false; setNight(n); };        // for tests
+  G.turnTo = n => { G.turning = false; setNight(n); };
   const turn = { a: 0, b: 0, t: 0, dur: 3.6 };
   G.ring = function (o) {
     if (G.turning) return;
     G.turning = true; Object.assign(turn, { a: G.night, b: G.night > 0.5 ? 0 : 1, t: 0, dur: 3.6 });
     G.sfx('bell'); did.bell = 1; if (o) G.pulse(o.x, o.y, o.z, 0.8);
   };
+  G.dawn = dur => { G.turning = true; Object.assign(turn, { a: G.night, b: 0, t: 0, dur: G.calm ? 0.01 : dur }); };
   function turnStep(dt) {
     if (!G.turning) return;
     turn.t += dt; const k = clamp(turn.t / turn.dur); setNight(lerp(turn.a, turn.b, ease.inOut(k)));
@@ -111,17 +102,9 @@
     senseWait = 2.2; did.sense = 1;
     const p = G.player.pos, W = G.here, n = W.items.nearest(p); G.sfx('ping'); G.pulse(p.x, p.y, p.z, 1); G.player.ghost.kick(3);
     const to = q => G.fx.wisp(V(p.x, p.y + 1.7, p.z), q);
-    if (W !== G.home) {
-      const left = W.items.list.filter(o => !o.found).length, w = W.way;
-      /* once the way is open the boss counts as somewhere to go */
-      if (w && w.done && !W.boss.beaten && (!n || Math.hypot(w.goal[0] - p.x, w.goal[2] - p.z) < n.d || !left)) { to(V(w.goal[0], w.goal[1] + 2, w.goal[2])); return; }
-      if (n) { n.o.sensed = 6; to(n.at); return; }
-      G.toast('You have found every aligner here.'); return;
-    }
     if (n) { n.o.sensed = 6; to(n.at); return; }
     if (G.count() < CS.TOTAL) return G.toast(G.night > 0.5 ? 'Nothing is awake out there. Ring a bell for daylight.' : 'Nothing is awake out there. Ring a bell for nightfall.');
-    const d = CS.WORLDS.find(q => !book(q.id).piece); if (!d) return G.toast('You have found every one.');
-    const f = d.at.front; to(V(f.x, d.at.o.y + 2, f.z)); G.toast('The next piece of the retainer is in ' + d.name + '.');
+    G.toast('You have found every one.');
   }
 
   /* ---------- short scenes: marks fire at their times, each runs every frame, done runs at the end ---------- */
@@ -139,10 +122,10 @@
   const mode = (G.mode = s => { G.state = s; G.ui.state(s); G.input.release(); });
   G.scene = {
     on(s) { mode(s); G.player.frozen = true; G.near = null; G.player.dashT = 0; },
-    off() { mode('play'); G.player.frozen = false; G.cam.shot = null; G.cam.snap(); G.ui.banner(); }
+    off() { mode('play'); G.player.frozen = false; G.cam.shot = null; G.cam.snap(); }
   };
 
-  /* ---------- going somewhere else: the screen fills, the swap happens, the screen clears ---------- */
+  /* ---------- into a level and back: the screen fills, the swap happens, the screen clears ---------- */
   let trip = null;
   /* as: the state it ends in, play if left out */
   const wipeOver = (G.wipeOver = (name, line, fn, hold, then, as) => { if (trip) return; trip = { t: 0, k: 0, fn, hold: hold || 0, name, line, then, as: as || 'play', was: G.wipe }; });
@@ -156,46 +139,16 @@
     else if (s.k === 2) { s.t += dt; if (s.t > s.hold) { s.k = 3; s.t = 0; mode(s.as); G.ui.wiped(); if (s.then) s.then(); } }
     else { s.t += dt / 0.5; G.wipe = Math.max(0, 1 - s.t); if (s.t >= 1) { G.wipe = 0; trip = null; } }
   }
-  /* go through a door: id is a world, or 'town' */
-  G.travel = function (id) {
-    if (trip || G.here.id === id) return;
-    const from = G.here, home = id === 'town', d = home ? G.home.def : CS.worldOf(id), left = d.keys ? d.keys.length - book(id).found.length : 0;
-    G.save(); G.scene.on('travel'); G.task(null); G.sfx('travel'); if (G.player.held) G.player.held.home();
-    wipeOver(d.name, home ? '' : left ? (left === d.keys.length ? left + ' aligners are hidden here' : left + (left === 1 ? ' aligner is' : ' aligners are') + ' still hidden here') : 'You have found every aligner here', () => {
-      const first = !home && !G.worlds[id]; if (first) G.worlds[id] = CS.makeRealm(d, G, G.quality, book(id));
-      const W = home ? G.home : G.worlds[id]; arrive(W);
-      if (first) G.renderer.compile(G.sceneRoot, G.cam.cam);
-      if (home) { const D = CS.worldOf(from.id).at, f = D.away; G.player.place(f.x, f.z, D.o.yaw); } else G.player.place(W.spawn.x, W.spawn.z, W.spawn.yaw, W.spawn.y);
-      G.cam.shot = null; G.cam.now = 10; G.cam.behind(G.player.yaw); G.player.frozen = false;
-    }, home ? 0.35 : 1, () => { G.save(); if (home) homeAgain(from); else if (!G.here.flags.seen) { G.here.flags.seen = 1; if (d.hello) G.toast(d.hello); } });
-  };
-  function arrive(W) {
-    const H = G.home, S = G.sceneRoot, old = G.here;
-    if (old === H) G.townNight = G.night;
-    if (old && old !== W) S.remove(old.root);
-    G.here = W; S.add(W.root); CS.enterPlace(W); G.world = W.air; G.items = W.items; G.mints = W.mints; G.folk = W.folk; G.foes = W.foes; if (G.folk) G.folk.talking = null; G.near = null; G.boss = null; G.cam.foe = null; G.cam.far = W.def.far || 1;
-    if (W === H) { S.fog = H.root.fog; CS.uni.uRim.value.set('#DDF1FF'); setNight(G.townNight || 0); CS.uni.uLean.value = G.town.lean; G.audio.town = G.count(); }
-    else { const n = W.def.night || 0; W.air.enter(n); G.night = n; G.audio.night = 0; CS.uni.uLean.value = W.lean; G.audio.town = level(W); }
-    W.foes.clear(); (W.fights || []).forEach(f => f.reset()); G.hearts.full(true); G.tune(); G.ui.bakeMap(W);
-  }
-  /* the band fills up as a world gets straighter */
-  const level = W => 4 + Math.round((W.items.list.filter(o => o.found).length / W.items.list.length) * 8);
-  function homeAgain(from) {
-    hang(true);
-    if (from.book.piece && !from.flags.told) { from.flags.told = 1; const n = G.pieces(); if (n < PIECES || G.count() < CS.TOTAL) G.toast(n < PIECES ? 'The piece is up over the street. ' + (PIECES - n) + ' to go.' : 'All four pieces are up. Find the last aligners and they can come down.'); }
-    if (G.count() === CS.TOTAL && G.pieces() === PIECES && !G.ended) { G.state = 'finale'; finale(); }
-  }
-
-  /* ---------- pulling straight: a slow strain, then a snap into line. Houses in the town, a landmark everywhere else ---------- */
+  /* ---------- pulling the houses straight: a slow strain, then a snap into line ---------- */
   const pull = { on: false, t: 0, a: 0, b: 0, dur: 1.75, clicked: false, h: null };
   const snap = t => (t < 0.5 ? 0.15 * ease.inOut(t / 0.5) + Math.sin(t * 95) * 0.007 * smooth(0, 0.15, t) : 0.15 + 0.85 * ease.settle((t - 0.5) / 0.5));
   function pullTo(a, b, h) { Object.assign(pull, { on: true, t: 0, a, b, clicked: false, h }); G.sfx('creak'); }
   function pullStep(dt) {
     if (!pull.on) return;
-    pull.t += dt; const t = clamp(pull.t / pull.dur), k = t >= 1 ? 1 : snap(t), town = G.here === G.home;
-    if (town) { for (const h of G.town.houses) { const a = G.town.target(h, pull.a), b = G.town.target(h, pull.b); if (a !== b) G.town.pose(h, lerp(a, b, k)); } G.town.setLean(1 - lerp(pull.a, pull.b, k) / CS.TOTAL); } else G.here.setTo(lerp(pull.a, pull.b, k));
+    pull.t += dt; const t = clamp(pull.t / pull.dur), k = t >= 1 ? 1 : snap(t);
+    for (const h of G.town.houses) { const a = G.town.target(h, pull.a), b = G.town.target(h, pull.b); if (a !== b) G.town.pose(h, lerp(a, b, k)); } G.town.setLean(1 - lerp(pull.a, pull.b, k) / CS.TOTAL);
     if (!pull.clicked && t > 0.56) { pull.clicked = true; G.sfx('click', Math.min(pull.b, 12)); G.shake(0.25); if (pull.h) G.pulse(pull.h.x, pull.h.y, pull.h.z, 0.8); }
-    if (t >= 1) { pull.on = false; if (town) { G.places.zip.rebuild(); G.mints.place(); } }
+    if (t >= 1) { pull.on = false; G.places.zip.rebuild(); G.mints.place(); }
   }
   const pullNow = () => { if (pull.on) { pull.t = pull.dur; pull.clicked = true; pullStep(0); } };
 
@@ -212,27 +165,22 @@
     }
     return { h: mid, eye: V(n.x - n.nx * 24, 17, n.z - n.nz * 24), look: V(n.x, y, n.z), dx: -n.nx, dz: -n.nz };
   }
-  /* the landmark of another world, from wherever its file says is best */
-  function shotAt(q) {
-    const e = V(...q.eye), l = V(...q.look), d = Math.hypot(e.x - l.x, e.z - l.z) || 1; if (G.cam.tall) e.lerp(l, -0.32);
-    return { h: { x: l.x, y: l.y - 3, z: l.z }, eye: e, look: l, dx: (e.x - l.x) / d, dz: (e.z - l.z) / d };
-  }
   const film = (s, dur, fov) => { const e2 = s.eye.clone().add(V(s.dz * 2.6, 0.7, -s.dx * 2.6)); G.cam.play({ p: [s.eye, G.calm ? s.eye : e2], l: [s.look, s.look], dur, ease: t => t, fov: fov || (G.cam.tall ? 54 : 42), focus: s.look }); };
 
   /* ---------- finding an aligner ---------- */
   const TYPE = o => (o.night ? 'Nightlong aligner' : 'All-Day aligner');
   G.collect = function (o) {
-    const W = G.here, town = W === G.home, all = W.items.list.length, before = W.items.list.filter(q => q.found).length, after = before + 1, P = G.player;
+    const W = G.here, all = W.items.list.length, before = W.items.list.filter(q => q.found).length, after = before + 1, P = G.player;
     if (P.held) P.held.drop();
     G.scene.on('pickup'); G.hearts.full();
     W.items.take(o); G.cam.room(); G.sfx('collect'); G.audio.duck(0.3); P.ghost.kick(5); G.pulse(o.pos.x, o.pos.y, o.pos.z, 0.7);
     G.ui.card(after, all, TYPE(o), o.d.place);
-    if (town && after === CS.TOTAL && G.pieces() === PIECES) return run({ dur: 1.7, done: finale });
-    const back = () => { pullNow(); G.cam.shot = null; G.cam.snap(); resume(after, all); };
+    if (after === all) return run({ dur: 1.7, done: finale });
+    const back = () => { pullNow(); G.cam.shot = null; G.cam.snap(); resume(after); };
     run({
       dur: 4, hold: 0.7,
-      marks: [[1.45, () => { const s = town ? shotOf(before, after) : shotAt(W.tower); film(s, 2.6); pullTo(before, after, s.h); }]],
-      skip: () => { if (!pull.on && 1 - (town ? G.town.lean : W.lean) < after / all - 0.001) { pull.a = before; pull.b = after; pull.on = true; } back(); },
+      marks: [[1.45, () => { const s = shotOf(before, after); film(s, 2.6); pullTo(before, after, s.h); }]],
+      skip: () => { if (!pull.on && 1 - G.town.lean < after / all - 0.001) { pull.a = before; pull.b = after; pull.on = true; } back(); },
       done: back
     });
   };
@@ -241,61 +189,22 @@
     if (G.found() < G.outOf() || G.hats.has('crown')) return false;
     G.hats.add('crown'); G.wear('crown'); G.sfx('win'); if (G.folk) G.folk.cheer(); G.save(); G.toast('All ' + G.outOf() + ' aligners found, so you have earned a crown. Not the dental kind.'); return true;
   }
-  function resume(n, all) {
-    const W = G.here; G.ui.cardOff(); G.scene.off(); G.audio.duck(1); G.audio.town = W === G.home ? n : level(W); G.save();
-    if (W !== G.home) {
-      if (W.way && !W.way.done && n >= W.way.need) return openWay(W);
-      if (crown()) return;
-      if (n === all) G.toast(W.boss && !W.boss.beaten ? 'That is every aligner here. There is still ' + W.boss.name + '.' : 'That is every aligner here.');
-      return;
-    }
-    const d = CS.WORLDS.find(q => q.need === n && q.at && !q.at.isOpen); if (d) return openDoor(d);
-    if (crown()) return;
-    if (n === CS.TOTAL) return G.toast(G.pieces() ? 'The town is straight. ' + (PIECES - G.pieces()) + ' more pieces of the big retainer will keep it that way.' : 'The town is straight. Now it needs the big retainer to keep it that way. Look behind the four doors.');
+  function resume(n) {
+    const W = G.here; G.ui.cardOff(); G.scene.off(); G.audio.duck(1); G.audio.town = n; G.save();
     const left = W.items.list.filter(o => !o.found), day = left.some(o => !o.night), night = left.some(o => o.night);
     if (!day && night && G.night < 0.5) G.toast('That was the last All-Day aligner. The rest come out after dark, so ring a bell.');
     else if (!night && day && G.night > 0.5) G.toast('That was the last Nightlong aligner. The rest open in daylight, so ring a bell.');
   }
-  /* a look at something that has just opened */
-  const lookAt = (s, act, text) => { const end = () => { G.scene.off(); G.toast(text); }; G.scene.on('boss'); film(s, 2.7, 50); run({ dur: 2.7, hold: 0.6, marks: [[0.55, act]], skip: () => { act(true); end(); }, done: end }); };
-  function openWay(W) { lookAt(shotAt(W.way), () => W.openWay(false), W.way.text || 'The way to ' + (W.boss ? W.boss.name : 'the end') + ' is open.'); }
-  function openDoor(d) { const o = d.at.o, s = Math.sin(o.yaw), c = Math.cos(o.yaw), r = G.cam.tall ? 17 : 12.5; lookAt({ eye: V(o.x + s * r + c * 3, o.y + 5, o.z + c * r - s * 3), look: V(o.x, o.y + 3, o.z), dx: s, dz: c }, () => d.at.open(false), 'A door has opened in the square. It leads to ' + d.name + '.'); }
-
-  /* ---------- winning a piece of the big retainer ---------- */
-  G.collectPiece = function (W, o, gift) {
-    W.book.piece = 1; const n = G.pieces(), hat = CS.HAT_WON.find(h => h[2] === W.id); if (hat) G.hats.add(hat[0]);
-    G.scene.on('pickup'); G.cam.room(); G.sfx('seat'); G.audio.duck(0.3); G.player.ghost.kick(5); const p = G.player.pos; G.pulse(p.x, p.y, p.z, 1); G.earn(20, p.x, p.y + 1, p.z);
-    G.ui.card(n, PIECES, n === PIECES ? 'The last piece of the big retainer' : 'Piece of the big retainer', hat ? 'And a new hat on the stand in town: ' + hat[1].toLowerCase() : '');
-    const from = gift && gift.root.position.clone(), over = V(p.x, p.y + 2.2, p.z);
-    const end = () => { if (gift) gift.gone(); G.ui.cardOff(); G.scene.off(); G.audio.duck(1); G.save(); const left = W.items.list.filter(q => !q.found).length; G.toast((left ? left + (left === 1 ? ' aligner is' : ' aligners are') + ' still hidden here. ' : '') + 'The way home is open.'); W.exit = CS.wayHome(W, o, G); };
-    run({ dur: 4.4, hold: 1, each: (t, dt) => { if (gift) gift.lift(from, over, ease.inOut(clamp(t / 0.7)), Math.pow(clamp((t - 3.5) / 0.9), 2), dt); }, skip: end, done: end });
-  };
-  /* a way home from the boss's arena, so nobody has to walk back */
-  CS.wayHome = (W, o) => {
-    if (W.exit) return W.exit; const a = o.home || [o.x, o.z - o.r * 0.55, 0], y = CS.col.floor(a[0], a[1], o.y + 1).y;
-    const d = CS.makeDoor(W, { x: a[0], z: a[1], y, yaw: a[2] || 0, name: 'Crooked Town', frame: '#0092FF', trim: '#FFFFFF', art: CS.townArt, go: () => G.travel('town') }, G); d.open(true); W.doors.push(d); return d;
-  };
-
-  /* ---------- the big retainer: each piece hangs over its quarter of the street until all four can come down ---------- */
+  /* ---------- the big retainer, in four pieces. It only appears at the very end ---------- */
   const big = []; const HANG = 19;
-  function hang(now) {
-    CS.WORLDS.forEach(d => {
-      const have = book(d.id).piece; let m = big[d.piece];
-      if (!m) { m = big[d.piece] = new THREE.Mesh(CS.pieceGeo(d.piece), CS.clearMat({ alpha: 0.16, edge: 0.75, tint: '#BFE9FF' })); m.renderOrder = 6; m.frustumCulled = false; m.position.y = HANG; m.material.uniforms.uFade.value = 0; G.home.root.add(m); }
-      m.on = !!have && !G.down; if (now && !m.on) m.material.uniforms.uFade.value = 0;
-    });
-  }
-  function hangStep(dt) {
-    if (G.state === 'finale' || G.state === 'end') return;
-    big.forEach((m, i) => { const u = m.material.uniforms.uFade; u.value = CS.damp(u.value, m.on ? 1 : 0, 1.6, dt); m.visible = u.value > 0.01; m.position.y = HANG + Math.sin(G.clock * 0.8 + i * 1.3) * 0.7 + (1 - u.value) * 10; });
-  }
+  function cast() { for (let i = 0; i < 4; i++) { const m = (big[i] = new THREE.Mesh(CS.pieceGeo(i), CS.clearMat({ alpha: 0.16, edge: 0.75, tint: '#BFE9FF' }))); m.renderOrder = 6; m.frustumCulled = m.visible = false; G.home.root.add(m); } }
 
   /* ---------- the ending: the last houses click in, the four pieces come down over the street, and the town smiles ---------- */
   const seatAt = 7.1;
   function finale() {
     const tall = G.cam.tall, T = G.town, late = T.lean < 0.001;
-    G.scene.on('finale'); G.ui.cardOff(); G.audio.duck(0.25); G.ended = true; hang();
-    big.forEach(m => { m.visible = true; m.material.uniforms.uFade.value = 1; m.from = m.position.y; });
+    G.scene.on('finale'); G.ui.cardOff(); G.audio.duck(0.25); G.ended = true;
+    big.forEach(m => { m.visible = true; m.material.uniforms.uFade.value = 0; m.from = m.position.y = HANG; });
     if (G.night > 0.5 && !G.turning) { G.turning = true; Object.assign(turn, { a: G.night, b: 0, t: 0, dur: 5 }); }
     const m = tall ? 1.42 : 1, wide = V(0, 5, 14);
     G.cam.play({ p: [V(-13, 17 * m, 76 * m), V(9, 21 * m, 80 * m)], l: [V(0, 9, 26), V(0, 9, 24)], dur: 4.4, ease: t => t, focus: wide, span: 80 });
@@ -316,7 +225,7 @@
         while (note < 14 && hop[note] && t >= 1.9 + note * 0.1) { G.audio.sfx('mint', Math.min(10, 1 + Math.floor(note * 0.72))); note++; }
         big.forEach((q, i) => {
           const at = land(i), k = ease.inOut(clamp((t - 4.4 - i * 0.22) / (at - 4.4 - i * 0.22)));
-          q.position.y = lerp(q.from, 0, k) - (t > at ? Math.sin(clamp((t - at) / 0.3) * Math.PI) * 0.35 : 0);
+          q.material.uniforms.uFade.value = smooth(3.4, 4.6, t); q.position.y = lerp(q.from, 0, k) - (t > at ? Math.sin(clamp((t - at) / 0.3) * Math.PI) * 0.35 : 0);
           q.material.uniforms.uGlow.value = 0.55 * smooth(seatAt - 0.05, seatAt, t) * (1 - smooth(seatAt, seatAt + 1.6, t)) + 0.05;
         });
       },
@@ -324,20 +233,19 @@
     });
   }
   function ending() {
-    pullNow(); setNight(0); G.turning = false; mode('end'); G.audio.duck(1); G.audio.town = CS.TOTAL; G.down = true;
+    pullNow(); setNight(0); G.turning = false; mode('end'); G.audio.duck(1); G.audio.town = CS.TOTAL;
     G.town.houses.forEach(h => { h.tilt.position.y = 0; h.tilt.updateMatrixWorld(true); G.town.pose(h, 1); });
     big.forEach(m => { m.visible = true; m.position.y = 0; m.material.uniforms.uFade.value = 1; m.material.uniforms.uGlow.value = 0.05; });
     const best = Math.min(CS.store.get('best2', 1e9), Math.max(1, Math.floor(G.time))); CS.store.set('best2', best);
     G.save(); G.ui.end(best); G.view = 'end'; G.cam.shot = null;
   }
   G.roam = function () {
-    G.ui.endOff(); G.view = null; big.forEach(m => { m.visible = false; m.on = false; m.material.uniforms.uFade.value = 0; }); G.cam.shift(0, 0, true);
-    G.scene.off(); G.audio.duck(1); const left = G.outOf() - G.found();
-    if (crown()) return;
-    G.toast(left ? 'The island is yours. ' + left + (left === 1 ? ' aligner is' : ' aligners are') + ' still out there.' : 'The island is yours. There may still be mints about.');
+    G.ui.endOff(); G.view = null; big.forEach(m => { m.visible = false; }); G.cam.shift(0, 0, true);
+    G.scene.off(); G.audio.duck(1); if (crown()) return;
+    G.toast('The island is yours. There may still be mints about.');
   };
 
-  /* ---------- views that are not the ghost's: the title and the end ---------- */
+  /* ---------- views that are not the ghost's: the title, the note and how to play, and the end ---------- */
   const eye = V(0, 0, 0), aim = V(0, 0, 0);
   const VIEW = {
     title() {
@@ -349,23 +257,26 @@
       const tall = G.cam.tall, s = Math.sin(G.clock * 0.13);
       eye.set(s * 7, tall ? 176 : 124, tall ? 44 : 36); aim.set(0, 3, tall ? 14 : 2); G.cam.shift(tall ? 0 : 0.15, tall ? -0.09 : 0);
       return G.cam.base;
-    }
+    },
+    stage() { return G.stage.view(eye, aim); }
   };
 
   /* ---------- lessons: each waits on screen until you have tried it ---------- */
   const K = s => '<kbd>' + s + '</kbd>';
-  let walked = 0;
+  let walked = 0, turned = 0;
+  const toDoor = () => 'Go through the blue door to play ' + G.prizes.words(G.prizes.next()) + '.';
   const LESSONS = [
-    { when: () => G.time > 0.4, done: () => walked > 9, keys: K('W') + K('A') + K('S') + K('D') + ' to move. Drag the mouse to look around.', thumbs: 'Left thumb to move. Right thumb to look around.' },
+    { when: () => G.time > 0.4, done: () => did.maze || G.prizes.all(), keys: toDoor, thumbs: toDoor },
+    { when: () => walked > 9, done: () => turned > 1.2, keys: 'Drag the mouse to look around.', thumbs: 'Drag on the right side to look around.' },
     { when: () => walked > 9, done: () => did.double, keys: K('Space') + ' to jump, and again in the air. Hold it to glide.', thumbs: 'Tap Jump, then tap it again in the air. Hold it to glide.' },
     { when: () => G.found() > 0 || G.time > 60, done: () => did.sense, keys: 'Press ' + K('E') + ' to sense the nearest aligner.', thumbs: 'Tap Sense to find the nearest aligner.' },
-    { when: () => G.found() > 1 || G.here !== G.home, done: () => did.dash, keys: 'Press ' + K('F') + ' to dash. It knocks enemies out.', thumbs: 'Tap Dash to charge forward. It knocks enemies out.' },
-    { when: () => (G.found() > 2 || G.here !== G.home) && did.dash, done: () => did.slam, keys: 'Jump, then press ' + K('E') + ' in the air to slam down.', thumbs: 'Jump, then tap Slam in the air.' }
+    { when: () => G.found() > 1, done: () => did.dash, keys: 'Press ' + K('F') + ' to dash. It knocks enemies out.', thumbs: 'Tap Dash to charge forward. It knocks enemies out.' },
+    { when: () => G.found() > 2 && did.dash, done: () => did.slam, keys: 'Jump, then press ' + K('E') + ' in the air to slam down.', thumbs: 'Jump, then tap Slam in the air.' }
   ];
   let shownFor = 0, lesson = -1; G.reteach = () => { lesson = -2; };
   function teach(dt) {
-    const i = G.boss ? -1 : LESSONS.findIndex(l => !l.over && l.when() && !l.done());
-    if (i !== lesson) { lesson = i; shownFor = 0; G.ui.lesson(i < 0 ? '' : G.ui.touch ? LESSONS[i].thumbs : LESSONS[i].keys); }
+    const i = LESSONS.findIndex(l => !l.over && l.when() && !l.done());
+    if (i !== lesson) { lesson = i; shownFor = 0; const l = LESSONS[i], t = l && (G.ui.touch ? l.thumbs : l.keys); G.ui.lesson(typeof t === 'function' ? t() : t); }
     if (i >= 0 && (shownFor += dt) > 26) LESSONS[i].over = true;
   }
 
@@ -395,16 +306,17 @@
       const f = G.folk.talking; P.face = f ? Math.atan2(f.x - P.pos.x, f.z - P.pos.z) : null;
       const x = P.pos.x, z = P.pos.z;
       for (let left = dt, first = true; left > 1e-6 && G.state === 'play'; first = false) { const s = Math.min(STEP, left); P.update(s, first ? inp : Object.assign({}, inp, { jump: false, dash: false })); left -= s; }
-      walked += Math.min(1, Math.hypot(P.pos.x - x, P.pos.z - z)); teach(dt); G.hearts.update(dt); if (!show && !trip) G.shop.update(dt);
+      walked += Math.min(1, Math.hypot(P.pos.x - x, P.pos.z - z)); teach(dt); G.hearts.update(dt);
     } else if (G.state === 'pickup' || G.state === 'prize') for (let left = dt; left > 1e-6; left -= STEP) P.update(Math.min(STEP, left), NONE);
-    G.shop.lift(dt); sceneStep(dt); pullStep(dt); tripStep(dt); if (G.arcade.on) { G.arcade.step(dt); return run(); }
-    const now = G.here; now.live(dt, G.clock); now.fires.update(dt); now.emit.update(); G.purseBits.update(dt, G.clock); if (now === G.home) hangStep(dt);
+    G.prizes.lift(dt); G.stage.update(dt); sceneStep(dt); pullStep(dt); tripStep(dt); if (G.arcade.on) { G.arcade.step(dt); return run(); }
+    const now = G.here; now.live(dt, G.clock); now.fires.update(dt); now.emit.update(); G.purseBits.update(dt, G.clock);
     if (G.view) { const fov = VIEW[G.view](); G.cam.fix(eye, aim, fov); } else G.cam.update(dt);
     CS.uni.uWho.value.set(P.pos.x, P.pos.y, P.pos.z, G.view ? 0 : 1); if (now === G.home) CS.uni.uSkyAir.value.set(0.2 * (1 - G.night), lerp(0.62, 0.3, G.night), 0, 0.7); else if (now.sea > -50) CS.uni.uSkyAir.value.z = now.sea;
     P.pose(dt, inp, G.cam.cam); G.fx.update(dt); G.lens.update(dt);
 
     const w = G.world, s = G.cam.shot, c = G.cam.cam.position;
-    if (G.view) { w.focus.set(0, 3, 6); w.span = 100; }
+    if (G.view === 'stage') G.stage.light(w);
+    else if (G.view) { w.focus.set(0, 3, 6); w.span = 100; }
     else if (s && s.focus) { w.focus.copy(s.focus); w.span = s.span || 46; }
     else { const dx = P.pos.x - c.x, dz = P.pos.z - c.z, l = Math.hypot(dx, dz) || 1; w.focus.set(P.pos.x + (dx / l) * 15, P.pos.y, P.pos.z + (dz / l) * 15); w.span = 46; }
     w.update(dt, G.cam.cam);
@@ -420,36 +332,36 @@
 
   /* ---------- buttons ---------- */
   let shut = null, from = null;                 // from: the button on the title that opened the panel
-  /* the shop and the cards that belong to it. The game stands still while one is open. fn: what Escape does, instead of only closing it */
+  /* the list of levels, and the card for a lost game. The game stands still while one is open. fn: what Escape does, instead of only closing it */
   G.showPanel = (name, fn) => {
     if (G.paused && !G.panel) G.ui.menu(false); if (!G.panel) from = G.state === 'title' ? document.activeElement : null;
     G.panel = name; shut = fn || null; G.input.release(); if (G.state !== 'title') G.paused = true; G.audio.duck(0.35); G.ui.panel(name); if (document.pointerLockElement) document.exitPointerLock();
   };
-  G.hidePanel = () => { if (!G.panel) return; if (G.panel === 'corner') G.shop.shut(); G.panel = shut = null; G.paused = false; G.ui.panel(null); G.audio.duck(1); G.input.release(); if (document.activeElement) document.activeElement.blur(); if (from && from !== document.body) from.focus({ preventScroll: true }); from = null; };
+  G.hidePanel = () => { if (!G.panel) return; G.prizes.shut(); G.panel = shut = null; G.paused = false; G.ui.panel(null); G.audio.duck(1); G.input.release(); if (document.activeElement) document.activeElement.blur(); if (from && from !== document.body) from.focus({ preventScroll: true }); from = null; };
   G.togglePause = function () {
     if (G.panel) return shut ? shut() : G.hidePanel();
-    if (G.state === 'prize') return G.shop.putAway();
+    if (G.state === 'prize') return G.prizes.putAway();
     if (!G.paused && G.state !== 'play' && G.state !== 'level') return;
     G.paused = !G.paused; G.input.release(); G.ui.menu(G.paused); G.audio.duck(G.paused ? 0.35 : 1);
     if (G.paused) { G.save(); if (document.pointerLockElement) document.exitPointerLock(); } else if (document.activeElement) document.activeElement.blur();
   };
-  G.goHome = () => { if (G.here === G.home) return; const B = G.boss; if (G.paused) G.togglePause(); if (B) B.leave(); G.travel('town'); };
   G.toggleSound = () => { G.audio.start(); G.audio.set(!G.audio.on); G.ui.sound(); };
   G.hasSave = () => !!CS.store.get('save', null);
-  G.restart = () => { CS.store.del('save'); G.leaving = true; location.reload(); };
+  /* the address without the parts that only show one moment, so a new game really starts from the beginning */
+  const bare = () => { const u = new URL(location.href); for (const k of ['win', 'lose', 'level', 'reset']) u.searchParams.delete(k); return u.href; };
+  G.restart = () => { CS.store.del('save'); G.leaving = true; if (bare() === location.href) location.reload(); else location.replace(bare()); };
   G.begin = function () {
-    if (G.state !== 'title') return;
-    G.audio.start(); G.audio.town = G.count(); G.view = null; mode('play');
-    if (document.activeElement) document.activeElement.blur();
-    G.cam.behind(G.player.yaw); G.cam.shift(0, 0); if (!G.calm) G.cam.glideBack(2.6);
-    /* everything was already done, so go straight to the ending */
-    if (G.count() === CS.TOTAL && G.pieces() === PIECES && !G.ended) finale();
-    else if (G.shopNews) G.toast('The shop has opened in the square, and ' + (G.shopNews === 1 ? 'one of its products is' : G.shopNews + ' of its products are') + ' already back in the window.');
-    else if (G.fromOld) G.toast(G.count() === CS.TOTAL ? 'There is more to do now. Four doors have opened in the square.' : 'There are doors in the square now. Each one leads to another world.');
+    if (G.state !== 'title') return; G.audio.start(); G.audio.town = G.count(); if (document.activeElement) document.activeElement.blur();
+    /* a new game starts with the note and with how to play */
+    if (!G.hasSave()) return G.stage.offer();
+    G.enter(); if (G.count() === CS.TOTAL && !G.ended) finale();          // everything was already done, so go straight to the ending
   };
-
-  /* into the town without stopping at the title: a level was started from there, and what it won is handed over in front of the shop */
-  G.join = () => { const d = G.shop.door; G.view = null; G.audio.town = G.count(); G.player.place(d.x, d.z, d.yaw + Math.PI); G.player.ghost.root.visible = true; G.cam.behind(d.yaw + Math.PI); G.cam.shift(0, 0, true); G.shopNews = 0; };
+  /* you start facing the fountain, with the door on the right. On narrow screens you are turned towards the door, or it would not be in the picture */
+  const place = () => { const yaw = Math.PI - (G.cam.tall ? 0.36 : 0); G.player.place(G.start.x, G.start.z, yaw); G.cam.behind(yaw); };
+  /* into the town: the camera flies in behind you from wherever it is */
+  G.enter = () => { G.view = null; mode('play'); if (document.activeElement) document.activeElement.blur(); place(); G.cam.shift(0, 0); if (!G.calm) G.cam.glideBack(2.6); };
+  /* back on the square after a level, however it was started */
+  G.join = () => { G.view = null; G.audio.town = G.count(); G.player.ghost.root.visible = true; place(); G.cam.shift(0, 0, true); };
 
   /* ---------- drop the picture quality a little at a time if the device can't keep up. Each step is [sharpness, effects] ---------- */
   const care = { ms: [], sum: 0, level: 0, levels: [], tick: 0 };
@@ -467,13 +379,13 @@
     const w = innerWidth, h = innerHeight; G.renderer.setSize(w, h, false); G.lens.size(); G.cam.resize(w, h);
   }
 
-  /* ---------- the town, set up the way every other place is ---------- */
+  /* ---------- the town ---------- */
   function buildTown(quality) {
-    const H = (G.home = CS.makePlace({ id: 'town', name: 'Crooked Town', keys: null, song: 'town', sea: 0, hum: { sea: 0.5 }, pal: { a: '#FF9FA6', b: '#FFFFFF', c: '#CF4C63', d: '#0D1440' } }));
+    const H = (G.home = CS.makePlace({ id: 'town', name: 'Crooked Town', keys: null, song: 'town', sea: 0, hum: { sea: 0.5, tick: near => (G.state === 'play' && H.gate && !H.gate.isOpen ? near(H.gate.o, 15) * 0.55 : 0) }, pal: { a: '#FF9FA6', b: '#FFFFFF', c: '#CF4C63', d: '#0D1440' } }));
     H.heightAt = CS.heightAt; H.slopeAt = CS.slopeAt; H.mat = CS.mat({ see: 1 }); G.here = H; CS.col.use(H.cols); G.sceneRoot.add(H.root);
     return [
       () => { G.world = H.air = CS.buildWorld(H.root, quality); G.sceneRoot.fog = H.root.fog; },
-      () => { G.town = CS.buildTown(H.root, DOORS.concat([STAND, CAMP, CS.SHOP_AT])); },
+      () => { G.town = CS.buildTown(H.root, [DOOR, STAND, CAMP]); },
       () => { CS.makeEnv(G.renderer); G.player = CS.makePlayer(G.sceneRoot, G); G.hearts = CS.makeHearts(G); G.fx = CS.makeFx(G.sceneRoot, G.town, G); G.purseBits = CS.makePurse(G.sceneRoot, G); H.foes = G.foes = CS.makeFoes(H, G); },
       () => { G.places = CS.buildPlaces(H.root, G.town, G); H.uses.push(...G.places.uses); H.lifts.push(G.places.snore); },
       () => {
@@ -481,20 +393,21 @@
         H.K = CS.makeKit(H, G, G.quality); CS.ballGame(H, G); CS.ringGlide(H, G); CS.streetRun(H, G); CS.townBits(H, G); CS.townGrowth(H, G); CS.campfire(H, G, { x: CAMP[0], z: CAMP[1], seats: [[2.55, 2.5], [0.95, 2.55]] });
         H.K.person({ hat: 'cap', x: CAMP[0] - 2.6, z: CAMP[1] - 1.7, yaw: 1, say: [[() => G.night > 0.5, 'Stoke it until it burns blue. Everybody looks good in blue.'], [() => true, 'Hot air goes up. So does anyone who glides over it.']] }); H.K.finish();
         H.folk = G.folk = CS.makeFolk(H.root, CS.townCast(G.town, G.places, G).concat(H.cast), G, { lean: () => G.town.lean, face: CS.PLACES.square }); H.mints = G.mints = CS.townMints(H.root, G.town, G.places, G); CS.townFoes(H, G);
-        CS.WORLDS.forEach((d, i) => {
-          const [x, z] = DOORS[i], yaw = Math.atan2(-x, 50 - z);
-          d.at = CS.makeDoor(H, Object.assign({ x, z, y: CS.heightAt(x, z), yaw, name: d.name, go: () => G.travel(d.id), need: () => Math.max(1, d.need - G.count()) }, d.door), G);
-        });
-        CS.hatStand(H, STAND[0], STAND[1], G); CS.makeShow(G); CS.makeShop(H, G); G.arcade = CS.makeArcade(G); CS.harden(H, G);
+        CS.makePrizes(G);
+        /* the way to the mazes: always open, and always to the next level you have not cleared */
+        { const [x, z] = DOOR; H.gate = CS.makeDoor(H, { x, z, y: CS.heightAt(x, z), yaw: Math.atan2(G.start.x - x, G.start.z - z), frame: '#0092FF', trim: '#FFFFFF', art: CS.mazeArt, go: () => G.arcade.start(G.prizes.next()) }, G); G.prizes.post(H, H.gate); }
+        CS.hatStand(H, STAND[0], STAND[1], G); CS.makeShow(G); CS.makeArcade(G); CS.makeStage(G); CS.makeDeal(G); CS.harden(H, G);
         H.move = (dt, t) => { G.places.update(dt, t); for (const f of H.parts) f(dt, t); };
         H.live = (dt, t) => { H.items.update(dt); H.mints.update(dt, t); H.foes.update(dt); H.folk.update(dt); };
       }
     ];
   }
-  const doorsNow = () => { CS.WORLDS.forEach(d => { if (G.count() >= d.need) d.at.open(true); }); hang(true); };
-
   /* ---------- start ---------- */
   async function boot() {
+    /* ?reset in the address: as if nobody had ever played here. Nothing found, nothing won, no level closed */
+    const ask = new URLSearchParams(location.search); if (ask.has('reset')) { for (const k of ['save', 'wait', 'best2']) CS.store.del(k); G.leaving = true; return location.replace(bare()); }
+    /* the ones that show a moment change nothing that is saved */
+    G.demo = ['win', 'lose', 'level'].some(k => ask.has(k));
     const ui = (G.ui = CS.makeUI(G)), rest = () => new Promise(r => setTimeout(r, 16));
     let R;
     try { R = G.renderer = new THREE.WebGLRenderer({ canvas: ui.view, antialias: true, powerPreference: 'high-performance' }); }
@@ -505,30 +418,29 @@
     R.setPixelRatio(dpr); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
     G.quality = fine ? { ground: 2048, shadow: 2048 } : { ground: 1024, shadow: 1024 };
     G.lens = CS.makeLens(R, G, { level: most, small });
-    G.audio = CS.makeAudio(); G.cam = CS.makeCamera(G); G.camera = G.cam.cam; G.input = CS.makeInput(ui.view, G);
+    G.audio = CS.makeAudio(); G.cam = CS.makeCamera(G); G.camera = G.cam.cam; { const look = G.cam.look; G.cam.look = (x, y) => { turned += Math.abs(x) + Math.abs(y); look(x, y); }; } G.input = CS.makeInput(ui.view, G);
     const S = (G.sceneRoot = new THREE.Scene()); S.add(G.lens.mark);
     await Promise.race([document.fonts ? document.fonts.load('600 58px Outfit').catch(() => 0) : 0, new Promise(r => setTimeout(r, 2500))]);
 
     const jobs = [
       () => CS.bakeTerrain(), () => jobs.splice(2, 0, ...buildTown(fine ? { ground: 4096, shadow: 2048 } : { ground: 2048, shadow: 1024 })),
-      () => { ui.bakeMap(G.home); size(); G.player.place(G.start.x, G.start.z, Math.PI); G.cam.behind(Math.PI); setNight(0); hang(); },
+      () => { ui.bakeMap(G.home); size(); G.player.place(G.start.x, G.start.z, Math.PI); G.cam.behind(Math.PI); setNight(0); cast(); G.home.gate.open(true); },
       () => { R.compile(S, G.cam.cam); G.view = 'title'; G.step(0.016); G.draw(); }
     ];
     for (let i = 0; i < jobs.length; i++) { jobs[i](); ui.loading((i + 1) / jobs.length); await rest(); }
 
     const save = tidy(CS.store.get('save', null));
-    if (save) { restore(save); G.fromOld = save.old && save.found.length > 0; }
-    doorsNow(); { const n = G.shop.settle(); if (save) G.shopNews = n; } ui.title(save); ui.wire();
+    if (save) restore(save); ui.title(save); ui.wire();
     G.state = 'title'; ui.state('title');
 
     addEventListener('resize', size);
     document.addEventListener('visibilitychange', () => { if (G.leaving) return; if (document.hidden) { if ((G.state === 'play' || G.state === 'level') && !G.paused) G.togglePause(); G.audio.pause(true); } else G.audio.pause(false); });
     addEventListener('pagehide', () => { if (!G.leaving && (G.state === 'play' || G.state === 'level')) G.save(); });
 
-    /* ?world=candy in the address goes straight to a world, for testing */
-    const ask = new URLSearchParams(location.search), jump = ask.get('world'), run = ask.get('level') || ask.get('maze'); if (jump && CS.worldOf(jump)) { G.begin(); G.travel(jump); }
-    /* and ?level=3 to a level */
-    else if (run !== null) G.arcade.start(clamp((parseInt(run, 10) || G.shop.next() + 1) - 1, 0, CS.SHOP.products.length - 1));
+    /* for showing the game: ?level=3 in the address goes straight to that level, ?win=6 to the moment level 6 is won, and ?lose=6 to the moment it is lost, with exactly the levels before it cleared.
+       ?wait=20 makes a failed level 6 wait 20 seconds in place of the hours in offer.js, and goes together with the others: ?lose=6&wait=20 */
+    const nth = k => clamp((parseInt(ask.get(k), 10) || G.prizes.next() + 1) - 1, 0, CS.LEVELS.length - 1), upto = n => G.prizes.restore(G.prizes.tidy({ clear: Array.from({ length: n }, (_, i) => i), best: G.prizes.runs.best })); if (G.demo) G.prizes.unlock();
+    if (ask.has('win')) { const n = nth('win'); upto(n + 1); mode('play'); G.join(); G.prizes.prize(n, { line: '' }); } else if (ask.has('lose')) { const n = nth('lose'); upto(n); mode('play'); G.join(); G.arcade.give = true; G.arcade.start(n); } else if (ask.has('level')) G.arcade.start(nth('level')); else G.deal.open();
 
     let last = performance.now();
     (function frame(t) {

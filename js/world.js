@@ -327,14 +327,14 @@
     const skyU = {
       uTime: CS.uni.uTime, uNight: CS.uni.uNight, uMoon: { value: moonTex },
       uTop: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uLow: { value: new THREE.Color() },
-      uSun: { value: new THREE.Vector3(0, 1, 0) }, uMoonDir: { value: new THREE.Vector3(0, -1, 0) }, uSunC: { value: new THREE.Color() }
+      uSun: { value: new THREE.Vector3(0, 1, 0) }, uMoonDir: { value: new THREE.Vector3(0, -1, 0) }, uMoonK: { value: 1 }, uClear: { value: new THREE.Vector2(-2, 2) }, uSunC: { value: new THREE.Color() }
     };
     const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 20), new THREE.ShaderMaterial({
       uniforms: skyU, side: THREE.BackSide, depthWrite: false, depthTest: false,
-      vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = p.xyww; }',
+      vertexShader: 'varying vec3 vD; varying vec4 vC; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); vC = p; gl_Position = p.xyww; }',
       fragmentShader: `
-        varying vec3 vD; uniform float uTime, uNight; uniform sampler2D uMoon;
-        uniform vec3 uTop, uMid, uLow, uSun, uMoonDir, uSunC;
+        varying vec3 vD; varying vec4 vC; uniform float uTime, uNight; uniform sampler2D uMoon; uniform vec2 uClear;
+        uniform vec3 uTop, uMid, uLow, uSun, uMoonDir, uSunC; uniform float uMoonK;
         float h31(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
         void main(){
           vec3 d = normalize(vD); float y = d.y;
@@ -344,12 +344,14 @@
           /* stars: one per cell, still and small */
           vec3 g = d * 62., ip = floor(g); float r = h31(ip);
           float st = smoothstep(.30, .0, length(fract(g) - .5 - (vec3(h31(ip + 3.), h31(ip + 5.), h31(ip + 9.)) - .5) * .5));
+          /* none in the top left corner while there are words in it: left of uClear.x and above uClear.y, on a screen that goes from -1 to 1 */
+          vec2 sc = vC.xy / vC.w - uClear; st *= 1. - (1. - smoothstep(0., .04, sc.x)) * smoothstep(-.04, 0., sc.y);
           c += vec3(.8, .88, 1.) * st * step(.955, r) * (.65 + .35 * sin(uTime * 1.3 + r * 90.)) * smoothstep(.02, .3, y) * uNight;
           /* moon */
           vec3 mr = normalize(cross(vec3(0, 1, 0), uMoonDir)), mu = cross(uMoonDir, mr);
           float md = dot(d, uMoonDir);
           if (md > .8) {
-            vec2 q = vec2(dot(d, mr), dot(d, mu)) / md;
+            vec2 q = vec2(dot(d, mr), dot(d, mu)) / md * uMoonK;
             float m = texture2D(uMoon, vec2(-q.x, q.y) * 3.4 + .5).r * step(max(abs(q.x), abs(q.y)), .146);
             c = mix(c, vec3(.96, .985, 1.), smoothstep(.35, .65, m) * smoothstep(.05, .5, uNight));
           }

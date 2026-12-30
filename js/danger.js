@@ -1,6 +1,5 @@
-/* What makes the town and the worlds dangerous: three hearts, guards round the aligners, a second one of every enemy that walks,
-   and the nine stands that open the levels. How dangerous it all is comes down to the numbers in CS.HARD.
-   The enemies themselves are in foes.js and the boss fights in boss.js. Both use these numbers too. */
+/* What makes the town dangerous: three hearts, guards round the aligners, and a second one of every enemy that walks.
+   How dangerous it all is comes down to the numbers in CS.HARD. The enemies themselves are in foes.js. */
 (function () {
   'use strict';
   const CS = window.CS;
@@ -60,10 +59,6 @@
 
   /* sugar bugs come in the colours of the place */
   const BUGS = { town: ['#F0528E', '#FFC3DC'], candy: ['#B14CE8', '#EBC2FF'], breakfast: ['#CF4C63', '#FFD3B8'], dream: ['#4C3F9E', '#B9AEF2'], bath: ['#2F7FE0', '#BFE3FF'] };
-  /* the stands: [level, x, z, how wide the fight round it is]. The one in the town is open from the start */
-  CS.STAND_IN = ['on the square', 'in Sticky Valley', 'in Sticky Valley', 'on The Breakfast Table', 'on The Breakfast Table', 'in Dreamland', 'in Dreamland', 'in The Waterworks', 'in The Waterworks'];
-  const STANDS = { town: [[0, 5.8, 57.6]], candy: [[1, -10, 22, 6.6], [2, 4, -22, 6.2]], breakfast: [[3, -12, 22, 6.6], [4, 10, -12, 6.6]], dream: [[5, 0, 25, 6.2], [6, -30, -12, 5.8]], bath: [[7, -20, -6, 5.4], [8, -46, -33, 5.8]] };
-
   /* packs of sugar bugs on open ground, where a world would be too quiet otherwise: [x, z, how many] */
   const PACKS = { breakfast: [[0, 32, 2], [26, 46, 2], [25, 2, 2], [-33, 12, 3], [-16, -15, 2], [6, -25, 3], [-54, -21, 2]], dream: [[-10, 10, 3], [-43, -39, 3]] };
 
@@ -95,33 +90,6 @@
     /* when the hearts have run out, everyone is back in place */
     const rest = F.rest; F.rest = () => { rest(); list.forEach(q => { if (!q.found && q.guards) q.guards.forEach(f => { if (f.gone > 0) f.gone = 2; }); }); };
 
-    /* the fight round a stand: more of them in the later worlds */
-    const crowd = (i, x, y, z, r) => { const n = 3 + Math.floor(i / 2), at = round(W, x, y, z, r * 0.5, r * 0.78, n, i, G.player.pos); return at.map((s, k) => Object.assign({}, k % 2 || k === 0 ? hop : bug, k === 0 && i > 1 ? big : {}, s)); };
-    for (const [i, x, z, r] of STANDS[W.id] || []) CS.levelStand(W, G, { i, x, z, r, crowd });
   };
 
-  /* ---------- a stand with a product on it, which opens that product's level ----------
-     It is under a bubble until you have taken on a crowd and beaten them all. o: { i: which level, from 0, x, z, r, crowd(i, x, y, z, r) } */
-  CS.levelStand = function (W, G, o) {
-    const { i, x, z } = o, K = W.K, X = G.shop, y = CS.col.floor(x, z, CS.heightAt(x, z) + 1).y, root = new THREE.Group(), [vy, vp] = CS.GOOD_VIEW[i], hold = new THREE.Group(), good = CS.makeGood(i), D = CS.LEVELS[i], st = { open: !o.r, pop: 0, k: 0 }; root.position.set(x, y, z); W.root.add(root);
-    root.add(CS.mesh(CS.merge([P(CS.spin([[1.62, -0.4], [1.62, 0.1], [1.5, 0.24], [1.2, 0.3], [1.06, 0.46], [1.06, 1.06], [1.2, 1.2], [1.26, 1.3], [1.16, 1.4], [0.02, 1.4]], 44), '#FFFFFF')]), W.mat));
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(1.085, 1.085, 0.56, 48, 1, true).translate(0, 0.76, 0), new THREE.MeshLambertMaterial({ color: '#0092FF', emissive: '#0092FF', emissiveIntensity: 0.15 })); root.add(band);
-    /* its name goes round the stand three times, so it can be read from any side */
-    { const t = CS.words('Level ' + (i + 1), { size: 96, weight: 800, color: '#FFFFFF' }), w = (t.w / t.h) * 0.52, g = new THREE.CylinderGeometry(1.095, 1.095, 0.52, 16, 1, true, -w / 2.19, w / 1.095).translate(0, 0.76, 0), m = new THREE.MeshBasicMaterial({ map: t.map, transparent: true, depthWrite: false }); for (let k = 0; k < 3; k++) { const l = new THREE.Mesh(g, m); l.rotation.y = (k / 3) * CS.TAU; l.renderOrder = 3; root.add(l); } }
-    hold.position.y = 3.02; hold.rotation.x = vp * 0.7; hold.scale.setScalar(1.32); good.rotation.y = vy; hold.add(good); root.add(hold);
-    const skin = new THREE.Mesh(new THREE.IcosahedronGeometry(1.76, 5), CS.glass({ color: '#38A9FF', mid: 0.12, edge: 0.95, pow: 2, film: 0.3, wob: 0.03, soft: 0.4 })); skin.position.y = 3.02; skin.renderOrder = 8; root.add(skin);
-    K.hard({ type: 'cyl', x, z, r: 1.4, y0: y - 1, y1: y + 4.6, thin: true });
-    const burst = () => { G.sfx('pop'); G.pulse(x, y, z, 0.7); if (G.fx.spray) G.fx.spray({ x, y: y + 3, z, n: 24, life: 0.7, shape: 'bubble', size: [0.3, 0.12], v: [0, 0.8, 0], fan: 1.4, r: 1.3, out: 2.6, tall: 0.6, up: -4, wob: 0.2, color: ['#FFFFFF', '#A9DEFF'], a: 0.9, soft: 0.2, spin: 0, fade: [0.02, 0.6] }); };
-    if (o.r) {
-      const go = K.once('level' + (i + 1), now => { st.open = true; X.unlock(i); if (now) { amb.finish(); st.k = 1; } else { burst(); G.toast('Level ' + (i + 1) + ' is open: ' + D.name + '. Win it to take this back to the shop.'); } });
-      const amb = K.ambush({ x, z, y, r: o.r, ask: true, text: 'Pop them all and level ' + (i + 1) + ' is yours.', done: () => K.flag('level' + (i + 1)), win: go, foes: () => o.crowd(i, x, y, z, o.r) }); st.fight = amb;
-    }
-    if (o.r) W.uses.push({ x, y, z, r: 3.4, top: 5.4, verb: 'Fight', ready: () => !st.open && st.fight.state === 'wait' && !G.boss, label: () => 'Fight for level ' + (i + 1), act: () => st.fight.start() });
-    W.uses.push({ x, y, z, r: 3.4, top: 5.4, verb: 'Play', ready: () => st.open && !G.boss, label: () => (X.runs.clear.includes(i) ? 'Play level ' + (i + 1) + ' again' : 'Play level ' + (i + 1) + ', ' + D.name), act: () => X.play(i) });
-    K.part((dt, t) => {
-      const p = G.player.pos, d = Math.hypot(p.x - x, p.z - z); hold.visible = (d < 60 || !!G.view) && G.state !== 'prize'; if (!hold.visible) { skin.visible = false; return; } st.k = damp(st.k, st.open ? 1 : 0, 12, dt); skin.visible = st.k < 0.97; skin.scale.setScalar(1 + st.k * 0.22); skin.material.uniforms.uA.value = 1 - st.k;
-      good.rotation.y = vy + (G.calm ? 0 : t * 0.55); hold.position.y = 3.02 + Math.sin(t * 1.5 + i) * 0.07; const won = X.back.has(CS.SHOP.products[i].handle); if (won !== st.won) { st.won = won; band.material.color.set(won ? '#1BB99C' : '#0092FF'); band.material.emissive.set(won ? '#1BB99C' : '#0092FF'); }
-    });
-    (W.stands = W.stands || []).push({ i, x, z, y, st, won: () => X.back.has(CS.SHOP.products[i].handle) }); return st;
-  };
 })();

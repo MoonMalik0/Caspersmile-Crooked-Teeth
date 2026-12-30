@@ -262,7 +262,7 @@
     for (let i = 0; i < 6; i++) {
       const t = (i / 6) * TAU, x = CS.PLACES.square.x + Math.cos(t) * 15.6, z = CS.PLACES.square.z + 1 + Math.sin(t) * 15.6;
       if (z < 41) continue;
-      spot(spots.lamp, x, z, -t + Math.PI, 1, 0.24); if (i === 3 || i === 0) { spots.lamp.pop(); continue; }     // the goal stands at one of these, and the shop at the other
+      spot(spots.lamp, x, z, -t + Math.PI, 1, 0.24); if (i === 3) { spots.lamp.pop(); continue; }     // the goal stands here
       CS.col.add({ type: 'cyl', x, z, r: 0.3, y0: 2, y1: 7.4, thin: true });
     }
     for (let i = 0; i < 9; i++) {

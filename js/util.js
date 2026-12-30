@@ -352,8 +352,8 @@
 
   /* Remembered choices and best time. Storage can be missing or blocked, so every call is guarded. */
   CS.store = {
-    get(k, d) { try { const v = localStorage.getItem('crooked-town:' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem('crooked-town:' + k, JSON.stringify(v)); } catch (e) { /* private window */ } },
-    del(k) { try { localStorage.removeItem('crooked-town:' + k); } catch (e) { /* private window */ } }
+    get(k, d) { try { const v = localStorage.getItem('crooked-town-pitch:' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('crooked-town-pitch:' + k, JSON.stringify(v)); } catch (e) { /* private window */ } },
+    del(k) { try { localStorage.removeItem('crooked-town-pitch:' + k); } catch (e) { /* private window */ } }
   };
 })();

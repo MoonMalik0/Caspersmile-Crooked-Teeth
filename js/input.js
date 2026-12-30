@@ -24,6 +24,8 @@
       if (LETTERS.test(e.code)) e.preventDefault();
       if (e.code === 'Escape' || e.code === 'KeyP') { if (G.state === 'play' || G.state === 'level' || G.state === 'prize' || G.panel) e.preventDefault(); if (!e.repeat) G.togglePause(); return; }
       if (e.code === 'KeyM') { if (!e.repeat) G.toggleSound(); return; }
+      /* how to play: the arrows press the big keys. Every other key belongs to the button */
+      if (G.state === 'how' && MOVE[e.code]) { e.preventDefault(); if (!e.repeat) keys.delete(e.code); keys.add(e.code); return; }
       if (!live()) return;
       if (MOVE[e.code] || JUMP.includes(e.code) || e.code === 'Enter') e.preventDefault();
       if (MOVE[e.code]) { if (!e.repeat) keys.delete(e.code); keys.add(e.code); }      // the newest is always last. Repeats count too, so a key still held after Cmd works again
@@ -88,7 +90,7 @@
     pad('p-dash', () => { now.dash = true; }); pad('p-use', () => { now.use = true; });
 
     const dead = v => (Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82);
-    let padStep = 0; const hop = w => { const list = [...document.querySelectorAll('button, a')].filter(e => e.offsetParent && !e.disabled && e.closest(G.panel ? '#' + G.panel : G.paused ? '#menu' : G.state === 'prize' ? '#prize' : '#title')), i = list.indexOf(document.activeElement); if (list.length) { const e = list[i < 0 ? 0 : (i + w + list.length) % list.length]; e.focus(); e.scrollIntoView({ block: 'nearest' }); } };
+    let padStep = 0; const hop = w => { const list = [...document.querySelectorAll('button, a')].filter(e => e.offsetParent && !e.disabled && e.closest(G.panel ? '#' + G.panel : G.paused ? '#menu' : ['prize', 'offer', 'how'].includes(G.state) ? '#' + G.state : '#title')), i = list.indexOf(document.activeElement); if (list.length) { const e = list[i < 0 ? 0 : (i + w + list.length) % list.length]; e.focus(); e.scrollIntoView({ block: 'nearest' }); } };
     /* Once per frame. */
     I.poll = function (dt) {
       mx = my = 0;
@@ -101,13 +103,15 @@
         const px = (b(15) ? 1 : 0) - (b(14) ? 1 : 0), py = (b(12) ? 1 : 0) - (b(13) ? 1 : 0); if (px || py) { mx = px; my = py; }
         if (live() && G.state === 'play') G.cam.look(dead(g.axes[2]) * 2.7 * dt, dead(g.axes[3]) * 1.9 * dt);
         if (live()) { if (G.state === 'level') { const w = Math.hypot(mx, my) < 0.5 ? '' : Math.abs(mx) > Math.abs(my) ? (mx > 0 ? 'e' : 'w') : my > 0 ? 'n' : 's'; if (w && w !== padWay) { swiped = { e: [1, 0], w: [-1, 0], n: [0, 1], s: [0, -1] }[w]; P.on = false; } if (w || hit(0)) lv.any = true; padWay = w; } if (hit(0)) now.jump = I.any = true; if (hit(1) || hit(2) || hit(7)) now.dash = true; if (hit(3)) now.use = I.any = true; }
-        /* on a panel or the popup: left and right go from button to button, A presses one */
-        else if (G.panel || G.paused || G.state === 'prize' || G.state === 'title') { const e = document.activeElement, w = Math.abs(mx) + Math.abs(my) < 0.5 ? 0 : Math.abs(mx) > Math.abs(my) ? Math.sign(mx) : -Math.sign(my); if (w && !padStep) hop(w); padStep = w; if (hit(0) && e && e !== document.body) e.click(); if (hit(1) && (G.panel || G.paused || G.state === 'prize')) G.togglePause(); }
+        /* on a panel, the popup or a screen before the game: left and right go from button to button, A presses one, and on the title it plays straight away */
+        else if (G.panel || G.paused || ['title', 'offer', 'how', 'prize'].includes(G.state)) { const e = document.activeElement, w = Math.abs(mx) + Math.abs(my) < 0.5 ? 0 : Math.abs(mx) > Math.abs(my) ? Math.sign(mx) : -Math.sign(my); if (w && !padStep) hop(w); padStep = w; if (hit(0)) { const q = e && e !== document.body ? e : G.state === 'title' ? document.getElementById('play') : null; if (q) q.click(); } if (hit(1) && (G.panel || G.paused || G.state === 'prize')) G.togglePause(); }
         if (hit(9)) G.togglePause();
         held.pad = b(0); was = g.buttons.map(q => q.pressed);
       } else held.pad = false;
       const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
     };
+    /* which way is held right now: x to the right, y up */
+    I.push = () => ({ x: mx, y: my });
     /* Where the player wants to go, in world directions, for a camera at this yaw. Clears the button presses. */
     I.read = function (yaw) {
       const s = Math.sin(yaw), c = Math.cos(yaw);

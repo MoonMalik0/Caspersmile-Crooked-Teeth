@@ -46,7 +46,7 @@
     const by = (i, d, along) => { const h = town.houses[i], p = CS.arch.off(h.s + (along || 0), d); return [p.x, p.z]; };
     const st = places.stonePath;
     const CAST = [
-      { hat: 'beret', at: [4.8, 54], say: [[() => n() === 0, 'Welcome to Crooked Town. Every house here leans, and so do I.'], [() => n() < 4, 'Did you feel that? The whole street just moved.'], [() => n() < 12, 'I hung a picture today. It stayed level for a whole hour.'], [() => true, 'Dead straight. I keep walking out just to look at it.']] },
+      { hat: 'beret', at: [-5.2, 56.2], say: [[() => n() === 0, 'Welcome to Crooked Town. Every house here leans, and so do I.'], [() => n() < 4, 'Did you feel that? The whole street just moved.'], [() => n() < 12, 'I hung a picture today. It stayed level for a whole hour.'], [() => true, 'Dead straight. I keep walking out just to look at it.']] },
       { hat: 'cap', at: [11.4, 48.4], hear: 3.6, say: [[night, 'Moon\u2019s up, so the Nightlong aligners are out. Look high, and look far.'], [() => !(has('moon') && has('stones') && has('snore') && has('lamps')), 'Some aligners only come out after dark. Ring the bell and see.'], [() => true, 'Day or night, it\u2019s still a lovely bell.']] },
       { hat: 'chef', at: by(6, 7.6, -0.012), say: [[() => n() < 5, 'Every cake I bake slides off the table. Every single one.'], [() => n() < 10, 'Flat cakes! Well. Flatter cakes.'], [() => true, 'Look at that. A cake that sits where you put it.']] },
       { hat: 'straw', at: [47.4, 5.2], say: [[() => !has('garden'), 'One of my mint buds is humming. Give them a nudge and find out which.'], [night, 'Midnight snacks about. They\u2019re the ones with wings.'], [() => true, 'You found it. The other buds are only mints. Help yourself.']] },
